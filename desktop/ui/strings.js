@@ -7,25 +7,25 @@ const T = {
     log: "Bluetooth log", logEmpty: "No Bluetooth events yet.", lastError: (e) => "Last error: " + e, copy: "Copy log", openLogs: "Open log folder", checkAgain: "Check again",
   },
   sd: {
-    name: "SoundDeck", connected: "Connected", disabled: "External control is off", notRunning: "Not running",
-    path: "Settings ▸ External control", replay: "Replay", aria: (s) => `SoundDeck: ${s}`,
+    name: "Sound Deck Studio · optional", connected: "Connected", disabled: "External control is off", notRunning: "Not running",
+    path: "Settings ▸ External control", replay: "Replay", aria: (s) => `Sound Deck Studio (optional): ${s}`,
   },
   ago: { never: "never", now: "just now", min: (m) => `${m} min ago`, h: (h) => `${h} h ago`, d: (d) => `${d} d ago` },
   chain: {
     aria: "Connection steps",
-    steps: { adapter: "Bluetooth adapter", wifi: "Wi-Fi", listen: "Listening", phone: "Phone", secure: "Secure link", sd: "SoundDeck" },
+    steps: { adapter: "Bluetooth adapter", wifi: "Wi-Fi", listen: "Listening", phone: "Phone", secure: "Secure link", sd: "Sound Deck Studio (optional)" },
     state: { ok: "ok", fail: "failed", pend: "waiting", idle: "not started" },
     fail: {
       off: "Bluetooth is off", "no-adapter": "No Bluetooth adapter", unsupported: "Bluetooth not supported",
-      listen: "Couldn’t start Bluetooth service", secure: "Phone code didn’t match", sdOff: "External control is off", sdDown: "SoundDeck isn’t running",
+      listen: "Couldn’t start Bluetooth service", secure: "Phone code didn’t match"
     },
   },
   act: { firewall: "Allow", netsettings: "Settings", bts: "Open Bluetooth settings", log: "Open log folder", retry: "Retry", pair: "Show pairing code", again: "Pair again", guide: "Show me how", details: "Details" },
   pop: {
     usb: "USB isn’t available yet. Use Bluetooth for now.",
-    sdOk: "SoundDeck is connected. Pads on your phone will play.",
-    sdOff: "SoundDeck is running, but External control is off. Turn it on in its settings.",
-    sdDown: "SoundDeck isn’t running. Start it on this PC.",
+    sdOk: "Sound Deck Studio is connected. Pads on your phone will play.",
+    sdOff: "Optional. Sound Deck Studio is running, but External control is off. Turn it on to use the soundboard page; everything else works without it.",
+    sdDown: "Optional. Start Sound Deck Studio on this PC to use the soundboard page; everything else works without it.",
     adapter: {
       ok: "Bluetooth is on. Phones can find this PC.", pend: "Starting Bluetooth…",
       off: "Bluetooth is switched off, so phones can’t find this PC. Turn it on.",
@@ -36,8 +36,7 @@ const T = {
     listen: { ok: "Kön is advertising its service, so your phone can connect.", fail: "Kön couldn’t start its Bluetooth service. The log has the details." },
     phone: { ok: "A phone is connected.", pend: "Waiting for a phone. Open Kön on it and scan the code." },
     secure: { ok: "The link is encrypted and the phone is verified.", fail: "The phone’s code didn’t match this PC. Pair it again." },
-    sd: { ok: "SoundDeck is connected. Pads will play.", off: "External control is off in SoundDeck.", down: "SoundDeck isn’t running. Start it on this PC." },
-    waiting: "Waiting for the earlier steps.",
+        waiting: "Waiting for the earlier steps.",
   },
   // Wi-Fi link + which transport carries each phone (UiState.transports["wifi"], .firewall, phones[].via)
   links: {
@@ -65,7 +64,7 @@ const T = {
   welcome: { title: "Your phone, a deck for this PC", start: "Begin" },
   guide: {
     aria: "Setup steps", step: (i, done) => `Step ${i}${done ? " done" : ""}`,
-    get: "Get Kön on your phone", sdOn: "SoundDeck is connected", sdTurnOn: "Turn on External control", scan: "Scan with Kön", works: "It works", tap: "Tap a pad on your phone",
+    get: "Get Kön on your phone", sdOn: "Sound Deck Studio is connected", sdTurnOn: "Optional: turn on External control", scan: "Scan with Kön", works: "It works", tap: "Tap a pad on your phone",
   },
   settings: { title: "Settings", autostart: "Start on login", launcher: "Launcher", guide: "Guide", version: (v, mock) => `Version ${v}${mock ? " · mock" : ""}`, check: "Check for updates", upToDate: "Up to date" },
   launch: {
