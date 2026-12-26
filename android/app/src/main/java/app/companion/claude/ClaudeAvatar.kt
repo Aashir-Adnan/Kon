@@ -65,8 +65,9 @@ class ClaudeAvatar(
 
     fun celebrate(now: Long) { reaction = Reaction.Celebrate; celebrateUntil = now + CELEBRATE_MS }
 
-    /** Tap: say a random quote, never the one just said. */
+    /** Tap: say a random quote, never the one just said. A tap while he is talking dismisses the quote instead. */
     fun tap(now: Long) {
+        if (speech?.let { now < it.until } == true) { speech = null; return }
         val n = quotes.size
         if (n == 0) return
         var i = if (n == 1) 0 else (rand.next() * (n - 1)).toInt().coerceIn(0, n - 2)

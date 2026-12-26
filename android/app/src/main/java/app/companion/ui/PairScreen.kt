@@ -60,15 +60,15 @@ fun PairFlow(onPaired: (Pairing) -> Unit, startScanning: Boolean = false, onClos
 fun DevDialog(onDismiss: () -> Unit, onPaired: (Pairing) -> Unit) {
     var hp by remember { mutableStateOf("") }
     var secret by remember { mutableStateOf("") }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text(stringResource(R.string.dev_title)) },
+    AlertDialog(onDismissRequest = onDismiss, title = { Engraved(stringResource(R.string.dev_title), size = 18.sp) },
         text = { Column {
-            OutlinedTextField(hp, { hp = it }, label = { Text(stringResource(R.string.dev_host)) }, singleLine = true)
-            OutlinedTextField(secret, { secret = it }, label = { Text(stringResource(R.string.dev_secret)) }, singleLine = true)
+            OutlinedTextField(hp, { hp = it }, label = { Prose(stringResource(R.string.dev_host), size = 13.sp) }, singleLine = true)
+            OutlinedTextField(secret, { secret = it }, label = { Prose(stringResource(R.string.dev_secret), size = 13.sp) }, singleLine = true)
         } },
         confirmButton = { TextButton({
             runCatching { Pairing("dev", "", B64.dec(secret.trim()), hp.trim()) }.getOrNull()?.let(onPaired)
-        }) { Text(stringResource(R.string.dev_connect)) } },
-        dismissButton = { TextButton(onDismiss) { Text(stringResource(R.string.cancel)) } })
+        }) { Engraved(stringResource(R.string.dev_connect)) } },
+        dismissButton = { TextButton(onDismiss) { Engraved(stringResource(R.string.cancel)) } })
 }
 
 @Composable

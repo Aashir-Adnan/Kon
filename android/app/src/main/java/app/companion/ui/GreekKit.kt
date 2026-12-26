@@ -11,10 +11,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -33,6 +37,7 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import app.companion.R
 import app.companion.ui.theme.Tokens.Greek as G
+import kotlin.math.roundToInt
 import kotlin.random.Random
 
 /**
@@ -93,12 +98,24 @@ fun Modifier.stone(face: Face, seed: Int = 0, chipped: Boolean = true, weathered
  */
 @Composable
 fun Engraved(text: String, face: Face = Face.Marble, modifier: Modifier = Modifier, size: TextUnit = 14.sp, maxLines: Int = 1,
-             align: TextAlign = TextAlign.Center, ink: Color = face.ink) = Box(modifier) {
-    val base = TextStyle(fontFamily = Fonts.Head, fontWeight = FontWeight.Bold, fontSize = size, letterSpacing = .04.em, textAlign = align,
-        lineHeight = size * 1.2f)
-    Text(text, Modifier.clearAndSetSemantics {}.offset { IntOffset(0, (1.dp.toPx()).toInt().coerceAtLeast(1)) }, style = base.copy(color = face.hi),
+             align: TextAlign = TextAlign.Center, ink: Color = face.ink) =
+    Carved(text, face, modifier, TextStyle(fontFamily = Fonts.Head, fontWeight = FontWeight.Bold, fontSize = size, letterSpacing = .04.em, textAlign = align,
+        lineHeight = size * 1.2f), ink, maxLines)
+
+/**
+ * The one text renderer of the app: [text] cut into [face]. Inset, not a flat fill: the lower lip catches the light ([Face.hi], below),
+ * the upper lip is in shadow ([Face.lo], above), and the cut itself darkens towards its top edge on every line. Light ink on dark
+ * stone, dark ink on light stone come from the face. Lips scale with the type (about 1dp at 14sp).
+ */
+@Composable
+private fun Carved(text: String, face: Face, modifier: Modifier, style: TextStyle, ink: Color, maxLines: Int) = Box(modifier) {
+    val d = LocalDensity.current
+    val lip = with(d) { (style.fontSize.value / 14f).coerceIn(.9f, 2f).dp.toPx() }
+    val line = with(d) { style.lineHeight.toPx() }
+    val cut = Brush.verticalGradient(listOf(lerp(ink, face.lo.copy(alpha = 1f), .3f), ink, ink), 0f, line, TileMode.Repeated)
+    Text(text, Modifier.clearAndSetSemantics {}.offset { IntOffset(0, lip.roundToInt().coerceAtLeast(1)) }, style = style.copy(color = face.hi),
         maxLines = maxLines, overflow = TextOverflow.Ellipsis)
-    Text(text, style = base.copy(color = ink, shadow = Shadow(face.lo, Offset(0f, -1.2f), 0f)), maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+    Text(text, style = style.copy(brush = cut, shadow = Shadow(face.lo, Offset(0f, -lip), lip * .5f)), maxLines = maxLines, overflow = TextOverflow.Ellipsis)
 }
 
 /** An icon cut into [face]: same two lips as [Engraved]. */
@@ -109,10 +126,11 @@ fun EngIc(icon: Int, face: Face = Face.Marble, modifier: Modifier = Modifier, si
     Ic(icon, tint = ink, size = size)
 }
 
-/** A sentence (hints, explanations, popovers): Alegreya, not engraved (long Cinzel caps read badly). */
+/** A sentence (hints, explanations, popovers): Alegreya (long Cinzel caps read badly), carved into [face] like every other text. */
 @Composable
-fun Prose(text: String, modifier: Modifier = Modifier, color: Color = G.ink, size: TextUnit = 15.sp, align: TextAlign = TextAlign.Center, maxLines: Int = Int.MAX_VALUE) =
-    Text(text, modifier, color = color, fontFamily = Fonts.Body, fontSize = size, lineHeight = size * 1.3f, textAlign = align, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+fun Prose(text: String, modifier: Modifier = Modifier, color: Color = G.ink, size: TextUnit = 15.sp, align: TextAlign = TextAlign.Center, maxLines: Int = Int.MAX_VALUE,
+          face: Face = Face.Marble) =
+    Carved(text, face, modifier, TextStyle(fontFamily = Fonts.Body, fontSize = size, lineHeight = size * 1.3f, textAlign = align), color, maxLines)
 
 /** A block button with its own engraved label (and optional icon); 48dp touch floor, press = shared scale feedback. */
 @Composable

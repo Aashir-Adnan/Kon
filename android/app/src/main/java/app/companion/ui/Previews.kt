@@ -62,7 +62,7 @@ private const val SPEC = "spec:width=800dp,height=360dp,dpi=420"
                 addContent = { Ic(R.drawable.ic_plus, tint = Deck.text) }) { i ->
                 androidx.compose.foundation.layout.Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
                     Ic(R.drawable.ic_desktop, tint = Deck.text, size = 22.dp)
-                    androidx.compose.material3.Text(names[i], color = Deck.text, fontSize = 11.sp, maxLines = 1)
+                    Engraved(names[i], Face.Slate, size = 11.sp)
                 }
             }
         }
@@ -87,7 +87,7 @@ private const val SPEC = "spec:width=800dp,height=360dp,dpi=420"
                     if (st.crack) androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(art.statueCrack), null, Modifier.offset(W * st.x - sw / 2, H - ph - sh).size(sw, sh))
                     androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(art.pedestal), null, Modifier.offset(left, H - ph).size(pw, ph))
                     Box(Modifier.offset(left + pw * art.Plaque.left, H - ph + ph * art.Plaque.top).size(pw * art.Plaque.width, ph * art.Plaque.height), contentAlignment = androidx.compose.ui.Alignment.Center) {
-                        androidx.compose.material3.Text(st.name, color = Color(0xFF3A2E28), fontSize = (8 * st.s).sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 3.dp))
+                        Engraved(st.name, Face.Marble, Modifier.padding(horizontal = 3.dp), size = (8 * st.s).sp)
                     }
                 }
                 val ah = H * .24f; val aw = ah * art.AvatarAspect
@@ -96,8 +96,8 @@ private const val SPEC = "spec:width=800dp,height=360dp,dpi=420"
                     androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(art.walk[((t / art.WalkFrameMs) % 4).toInt()]), "Claude", Modifier.fillMaxSize())
                 }
                 val bubble = app.companion.scenery.BubbleShape()
-                androidx.compose.material3.Text("Know thyself. Then read the stack trace.", Modifier.offset(W * .5f - 90.dp, 0.dp).width(180.dp)
-                    .background(Color(0xFFEFE6D2), bubble).padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 6.dp + bubble.tail), color = Color(0xFF3A2E28), fontSize = 11.sp, maxLines = 2)
+                Prose("Know thyself. Then read the stack trace.", Modifier.offset(W * .5f - 90.dp, 0.dp).width(180.dp)
+                    .background(Color(0xFFEFE6D2), bubble).padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 6.dp + bubble.tail), color = Color(0xFF3A2E28), size = 11.sp, maxLines = 2)
             }
         }
     }
@@ -106,7 +106,7 @@ private fun Modifier.androidx_top() = this.then(Modifier.padding(top = 56.dp, st
 
 /** Name -> state, used by the debug DemoActivity (`--es s PvSdDown`) to put any designed state on a real screen. */
 
-private val stageRows = { link: LinkState, bt: Boolean, perm: Boolean, sd: String? -> buildChecklist("Studio-PC", true, bt, perm, link, sd) }
+private val stageRows = { link: LinkState, bt: Boolean, perm: Boolean, _: String? -> buildChecklist("Studio-PC", true, bt, perm, link) }
 private val conn = LinkState.Connected("bluetooth", app.companion.proto.Ready(emptyList(), null, null, null, org.json.JSONObject()))
 @Preview(device = SPEC) @Composable fun PvCredits() = P { CreditsScreen {} }
 @Preview(device = SPEC) @Composable fun PvChecklistConnecting() = P { ChecklistScreen("Studio-PC", stageRows(LinkState.Connecting("bluetooth"), true, true, null), {}, {}) }
@@ -114,14 +114,12 @@ private val conn = LinkState.Connected("bluetooth", app.companion.proto.Ready(em
 @Preview(device = SPEC) @Composable fun PvChecklistPerm() = P { ChecklistScreen("Studio-PC", stageRows(LinkState.Connecting("bluetooth"), true, false, null), {}, {}) }
 @Preview(device = SPEC) @Composable fun PvChecklistNoPc() = P { ChecklistScreen("Studio-PC", stageRows(LinkState.Failed("Can't reach the PC", "bluetooth: connect timed out"), true, true, null), {}, {}) }
 @Preview(device = SPEC) @Composable fun PvChecklistRepair() = P { ChecklistScreen("Studio-PC", stageRows(LinkState.Failed("Pairing rejected. Pair again.", null, Stage.SecureLink, true), true, true, null), {}, {}) }
-@Preview(device = SPEC) @Composable fun PvChecklistSdOff() = P { ChecklistScreen("Studio-PC", stageRows(conn, true, true, "disabled"), {}, {}) }
 // Wi-Fi link: looking, firewall, not on this Wi-Fi, and the Bluetooth path with the header note
 @Preview(device = SPEC) @Composable fun PvChecklistWifi() = P { ChecklistScreen("Studio-PC", stageRows(LinkState.Connecting("wifi", Stage.Network), true, true, null), {}, {}) }
 @Preview(device = SPEC) @Composable fun PvChecklistWifiFirewall() = P { ChecklistScreen("Studio-PC", stageRows(LinkState.Failed("Blocked", "wifi: connection refused", Stage.Computer, wifi = app.companion.transport.NetFail.Kind.Refused), false, true, null), {}, {}) }
 @Preview(device = SPEC) @Composable fun PvChecklistWifiNotFound() = P { ChecklistScreen("Studio-PC", stageRows(LinkState.Failed("Not found", null, Stage.Network, wifi = app.companion.transport.NetFail.Kind.PcNotFound), false, true, null), {}, {}) }
 @Preview(device = SPEC) @Composable fun PvChecklistBtWifiNote() = P { ChecklistScreen("Studio-PC", stageRows(LinkState.Failed("Can't reach the PC", "bluetooth: connect timed out"), true, true, null), {}, {}, "Not on Wi-Fi") }
 @Preview(device = SPEC) @Composable fun PvGarageWifi() = P { GaragePage(GarageState("Studio-PC", "wifi", "0.4.1"), GarageActions(), false) }
-@Preview(device = SPEC) @Composable fun PvChecklistSdDown() = P { ChecklistScreen("Studio-PC", stageRows(conn, true, true, "not-running"), {}, {}) }
 @Preview(device = SPEC) @Composable fun PvGuide() = P { GuideScreen(false, false, {}, {}, {}, {}) }
 @Preview(device = SPEC) @Composable fun PvGuidePerms() = P { GuideScreen(true, false, {}, {}, {}, {}) }
 
@@ -147,8 +145,6 @@ val PREVIEWS: Map<String, @Composable () -> Unit> = mapOf<String, @Composable ()
     "PvChecklistPerm" to { PvChecklistPerm() },
     "PvChecklistNoPc" to { PvChecklistNoPc() },
     "PvChecklistRepair" to { PvChecklistRepair() },
-    "PvChecklistSdOff" to { PvChecklistSdOff() },
-    "PvChecklistSdDown" to { PvChecklistSdDown() },
     "PvChecklistWifi" to { PvChecklistWifi() },
     "PvChecklistWifiFirewall" to { PvChecklistWifiFirewall() },
     "PvChecklistWifiNotFound" to { PvChecklistWifiNotFound() },

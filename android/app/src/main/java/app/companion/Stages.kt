@@ -3,18 +3,18 @@ package app.companion
 import app.companion.transport.NetFail
 
 /** The connection stages shown as a checklist (see ui/Checklist.kt). Order = the order they must succeed. */
-enum class Stage { Bluetooth, Permission, Network, Computer, SecureLink, SoundDeck }
+enum class Stage { Bluetooth, Permission, Network, Computer, SecureLink }
 enum class StageStatus { Ok, Now, Bad, Dim }
 enum class Fix { TurnOnBluetooth, GrantPermission, Retry, PairAgain }
 data class StageRow(val stage: Stage, val status: StageStatus, val reason: String? = null, val fix: Fix? = null, val detail: String? = null)
 
 /**
  * Pure mapping from what the phone knows to the checklist rows (unit-tested). Rows follow the path shown:
- * Bluetooth path = Bluetooth, Permission, Computer, SecureLink, SoundDeck; Wi-Fi path = Network instead of the first two.
+ * Bluetooth path = Bluetooth, Permission, Computer, SecureLink; Wi-Fi path = Network instead of the first two.
  * System checks win over link state: if Bluetooth is off or not allowed, nothing below them can be true.
  * [btRequired] is false when the link goes over USB/TCP, which makes the first two stages pass.
  */
-fun buildChecklist(pc: String, btRequired: Boolean, btEnabled: Boolean, permGranted: Boolean, link: LinkState, sdStatus: String?): List<StageRow> {
+fun buildChecklist(pc: String, btRequired: Boolean, btEnabled: Boolean, permGranted: Boolean, link: LinkState): List<StageRow> {
     var at = Stage.entries.size // index of the first non-passing stage; size = all passed
     var status = StageStatus.Ok
     var reason: String? = null; var fix: Fix? = null; var detail: String? = null
@@ -36,10 +36,7 @@ fun buildChecklist(pc: String, btRequired: Boolean, btEnabled: Boolean, permGran
                 else -> "$pc not found"
             }, Fix.Retry, link.detail)
         }
-        link is LinkState.Connected -> when (sdStatus) {
-            "disabled" -> stop(Stage.SoundDeck, StageStatus.Bad, "Turn on External control", Fix.Retry)
-            "not-running" -> stop(Stage.SoundDeck, StageStatus.Bad, "SoundDeck isn't running", Fix.Retry)
-        }
+        link is LinkState.Connected -> {} // Sound Deck Studio is optional: its state never gates the link (each page shows its own idle screen)
         else -> stop(Stage.Computer, StageStatus.Now)
     }
     return Stage.entries.filter { if (wifi) it != Stage.Bluetooth && it != Stage.Permission else it != Stage.Network }.map { s ->

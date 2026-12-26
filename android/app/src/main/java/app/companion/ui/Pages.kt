@@ -65,17 +65,17 @@ fun LivingPage(m: MediaState, a: MediaActions, active: Boolean) {
     val glowOn by animateFloatAsState(if (m.supported && m.available) 1f else .35f, Motion.spec(reduced, Tokens.Motion.DurMed), label = "glowOn")
     KitScene(SceneData.spotify, active, lightTint = glow, lightAlpha = glowOn) { sc ->
         with(sc) {
-            Box(Modifier.anchor("focal"), Alignment.Center) { TvScreen(m, a) }
+            Box(Modifier.anchor("focal"), Alignment.Center) { TvScreen(m, a, active) }
             if (m.supported) SoundbarVolume(m.volume, a.volume, Modifier.anchor("volume", minH = 56.dp))
         }
     }
 }
 
 @Composable
-private fun TvScreen(m: MediaState, a: MediaActions) = BoxWithConstraints(Modifier.fillMaxSize().padding(14.dp), Alignment.Center) {
+private fun TvScreen(m: MediaState, a: MediaActions, active: Boolean) = BoxWithConstraints(Modifier.fillMaxSize().padding(14.dp), Alignment.Center) {
     when {
         !m.supported -> Notice(R.drawable.ic_desktop, stringResource(R.string.media_needs_windows))
-        !m.available -> Notice(R.drawable.ic_music, stringResource(R.string.media_nothing))
+        !m.available -> IdleScreen(R.drawable.ic_music, stringResource(R.string.idle_media_t), stringResource(R.string.idle_media_s), active, face = Face.Marble)
         else -> {
           val cover = minOf(maxHeight * .44f, maxWidth * .34f, 132.dp)
           Column(Modifier.fillMaxSize().riseIn(), Arrangement.SpaceEvenly, Alignment.CenterHorizontally) {
@@ -85,7 +85,7 @@ private fun TvScreen(m: MediaState, a: MediaActions) = BoxWithConstraints(Modifi
                 }
                 Column(Modifier.weight(1f)) {
                     Engraved(m.title, Face.Slate, size = 19.sp, maxLines = 2, align = androidx.compose.ui.text.style.TextAlign.Start)
-                    Prose(m.artist, color = Face.Slate.ink.copy(alpha = .8f), size = 15.sp, align = androidx.compose.ui.text.style.TextAlign.Start, maxLines = 1)
+                    Prose(m.artist, color = Face.Slate.ink.copy(alpha = .8f), size = 15.sp, align = androidx.compose.ui.text.style.TextAlign.Start, maxLines = 1, face = Face.Slate)
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {

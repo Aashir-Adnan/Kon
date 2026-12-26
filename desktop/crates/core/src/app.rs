@@ -179,6 +179,12 @@ impl Companion {
                 me2.notify(); // session count in the UI
             }
         });
+        let (me3, mut qrx) = (me.clone(), me.claude.requested.subscribe());
+        tokio::spawn(async move {
+            while qrx.changed().await.is_ok() {
+                me3.notify(); // a phone asked to install the hooks: the UI shows the confirm panel
+            }
+        });
         let mut ts: Vec<Arc<dyn Transport>> = vec![Arc::new(BluetoothTransport), Arc::new(UsbAoaTransport)];
         if let Some(p) = cfg.dev_tcp {
             ts.push(Arc::new(TcpTransport(p)));
@@ -357,6 +363,11 @@ impl Companion {
         let r = self.claude.install();
         self.notify();
         r
+    }
+    /// The user declined the phone's request (or closed the panel).
+    pub fn claude_dismiss(&self) {
+        self.claude.requested.send_replace(false);
+        self.notify();
     }
     pub fn claude_uninstall(&self) -> anyhow::Result<usize> {
         let r = self.claude.uninstall();
