@@ -9,8 +9,10 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.gestures.FlingBehavior
+import androidx.compose.foundation.gestures.ScrollScope
+import androidx.compose.foundation.gestures.rememberScrollableState
+import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -102,20 +104,30 @@ fun ClaudePage(c: ClaudeState, active: Boolean) {
     val lit by animateFloatAsState(if (focus == null) .3f else 1f, Motion.spec(reduced, Tokens.Motion.DurMed), label = "lit")
     KitScene(SceneData.claude, active, lightTint = tint, lightAlpha = lit) { sc ->
         with(sc) {
-            Stage(view, st, clock, avatar, reduced, c.supported, Modifier.anchor("focal"), second, onSwipe = { d -> carousel.swipe(c.sessions, d); pick++ })
+            Stage(view, st, clock, avatar, reduced, c.supported, Modifier.anchor("focal"), second, canSwipe = { d -> carousel.canSwipe(c.sessions, d) }, onSwipe = { d -> carousel.swipe(c.sessions, d); pick++ })
         }
     }
 }
 
 @Composable
-private fun Stage(view: CarouselView, st: State<AvatarState>, clock: State<Long>, avatar: ClaudeAvatar, reduced: Boolean, supported: Boolean, modifier: Modifier, second: Int, onSwipe: (Int) -> Unit) {
+private fun Stage(view: CarouselView, st: State<AvatarState>, clock: State<Long>, avatar: ClaudeAvatar, reduced: Boolean, supported: Boolean, modifier: Modifier, second: Int, canSwipe: (Int) -> Boolean, onSwipe: (Int) -> Unit) {
     var drag by remember { mutableFloatStateOf(0f) }
+    var owned by remember { mutableStateOf(false) } // this gesture moved the carousel: keep its fling from paging
     val thresholdPx = with(LocalDensity.current) { 56.dp.toPx() }
-    // draggable (not a raw pointer handler) so this stage wins horizontal drags over the page pager, like a nested LazyRow
-    BoxWithConstraints(modifier.draggable(rememberDraggableState { dx ->
-        drag += dx
-        if (abs(drag) > thresholdPx) { onSwipe(if (drag < 0) 1 else -1); drag = 0f }
-    }, Orientation.Horizontal, onDragStopped = { drag = 0f })) {
+    val can = rememberUpdatedState(canSwipe); val swipe = rememberUpdatedState(onSwipe)
+    // scrollable, not draggable: a delta it returns unconsumed (no statue that way, or no sessions) goes on to the page
+    // pager through nested scroll, like a LazyRow at its end. draggable kept every drag here, so the page could not be left.
+    val scroll = rememberScrollableState { dx ->
+        if (!can.value(if (drag + dx < 0) 1 else -1)) { drag = 0f; 0f } else {
+            owned = true; drag += dx
+            if (abs(drag) > thresholdPx) { swipe.value(if (drag < 0) 1 else -1); drag = 0f }
+            dx
+        }
+    }
+    val fling = remember { object : FlingBehavior {
+        override suspend fun ScrollScope.performFling(initialVelocity: Float): Float { val v = if (owned) 0f else initialVelocity; owned = false; drag = 0f; return v }
+    } }
+    BoxWithConstraints(modifier.scrollable(scroll, Orientation.Horizontal, flingBehavior = fling)) {
         val w = maxWidth; val h = maxHeight
         val d = LocalDensity.current
         val slide = remember { Animatable(0f) }

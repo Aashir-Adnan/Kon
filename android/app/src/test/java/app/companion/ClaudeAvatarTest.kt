@@ -92,4 +92,14 @@ class ClaudeAvatarTest {
         c.swipe(ss, -1); c.release(); assertEquals("c", c.view(ss).centreSession?.id)
         c.swipe(ss, -1); assertEquals("c", c.view(ss.filter { it.id != "b" }).centreSession?.id) // picked session ended
     }
+
+    // A drag the carousel can't use must go to the page pager, or the Claude page traps every swipe (0.5.0 regression).
+    @Test fun carouselOnlyClaimsSwipesItCanUse() {
+        val c = StatueCarousel { 0L }
+        assertFalse(c.canSwipe(emptyList(), 1)); assertFalse(c.canSwipe(emptyList(), -1))
+        val one = listOf(s("a", ClaudeKind.Working, 1, "alpha"))
+        assertFalse(c.canSwipe(one, 1)); assertFalse(c.canSwipe(one, -1))
+        val ss = listOf(s("a", ClaudeKind.Finished, 1, "alpha"), s("c", ClaudeKind.Waiting, 2, "gamma")) // centre is c, the right end
+        assertFalse(c.canSwipe(ss, 1)); assertTrue(c.canSwipe(ss, -1))
+    }
 }

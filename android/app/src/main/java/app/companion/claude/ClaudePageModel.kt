@@ -51,6 +51,9 @@ class StatueCarousel(private val clock: () -> Long = System::currentTimeMillis) 
         return view(sessions)
     }
 
+    /** Whether a swipe of [delta] would move the carousel; when false the drag belongs to the page pager. */
+    fun canSwipe(sessions: List<ClaudeSession>, delta: Int): Boolean = view(sessions).let { it.centre >= 0 && (it.centre + delta) in it.ordered.indices }
+
     /** A new waiting/error alert pulls the carousel back to what needs the user. */
     fun release() { pinned = null }
 }
