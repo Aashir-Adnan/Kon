@@ -57,17 +57,26 @@ class GarageActions(val forget: () -> Unit = {}, val pair: () -> Unit = {}, val 
 
 // ---------- living room ----------
 
-/** Spotify page: a moon window in the ruins. The stone screen shows cover, title, artist and transport; the ledge below is the PC volume; the backlight takes the cover colour. */
+/** Spotify page: the TV shows cover, title, artist and transport; the soundbar is the PC volume; the backlight takes the cover colour. */
 @Composable
 fun LivingPage(m: MediaState, a: MediaActions, active: Boolean) {
     val reduced = rememberReducedMotion()
     val glow by animateColorAsState(m.glow?.let { Color(it) } ?: Deck.accent, if (reduced) snap() else tween(Tokens.Motion.DurGlow, easing = Tokens.Motion.easeInOut), label = "glow")
     val glowOn by animateFloatAsState(if (m.supported && m.available) 1f else .35f, Motion.spec(reduced, Tokens.Motion.DurMed), label = "glowOn")
-    KitScene(SceneData.spotify, active, lightTint = glow, lightAlpha = glowOn) { sc ->
+    val t = rememberSceneClock(active)
+    SceneView(rememberScene("spotify"), fx = { l, s -> livingFx(l, s, t.value, glow, glowOn) }) { sc ->
         with(sc) {
-            Box(Modifier.anchor("focal"), Alignment.Center) { TvScreen(m, a, active) }
+            Box(Modifier.anchor("screen"), Alignment.Center) { TvScreen(m, a, active) }
             if (m.supported) SoundbarVolume(m.volume, a.volume, Modifier.anchor("volume", minH = 56.dp))
         }
+    }
+}
+
+/** The living room's ambient motion, shared by every page in that room: backlight tint/brightness, the plant sways. */
+fun LayerFx.livingFx(l: Layer, s: SceneScope, t: Long, glow: Color, glowOn: Float) {
+    when (l.name) {
+        "glow" -> { filter = ColorFilter.tint(glow, BlendMode.Modulate); alpha = glowOn }
+        "plant" -> { rot = (wave(t, Tokens.Motion.LoopSway) - .5f) * 1.2f; pivot = s.at(l.rect[0] + (l.rect[2] - l.rect[0]) * .3f, l.rect[1] + (l.rect[3] - l.rect[1]) * .6f) }
     }
 }
 
@@ -75,23 +84,23 @@ fun LivingPage(m: MediaState, a: MediaActions, active: Boolean) {
 private fun TvScreen(m: MediaState, a: MediaActions, active: Boolean) = BoxWithConstraints(Modifier.fillMaxSize().padding(14.dp), Alignment.Center) {
     when {
         !m.supported -> Notice(R.drawable.ic_desktop, stringResource(R.string.media_needs_windows))
-        !m.available -> IdleScreen(R.drawable.ic_music, stringResource(R.string.idle_media_t), stringResource(R.string.idle_media_s), active, face = Face.Marble)
+        !m.available -> IdleScreen(R.drawable.ic_music, stringResource(R.string.idle_media_t), stringResource(R.string.idle_media_s), active)
         else -> {
           val cover = minOf(maxHeight * .44f, maxWidth * .34f, 132.dp)
           Column(Modifier.fillMaxSize().riseIn(), Arrangement.SpaceEvenly, Alignment.CenterHorizontally) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Box(Modifier.size(cover).stone(Face.Bronze, 3)) {
+                Box(Modifier.size(cover).clip(RoundedCornerShape(Tokens.Radius.md)).background(Deck.bezel)) {
                     m.cover?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                 }
                 Column(Modifier.weight(1f)) {
-                    Engraved(m.title, Face.Slate, size = 19.sp, maxLines = 2, align = androidx.compose.ui.text.style.TextAlign.Start)
-                    Prose(m.artist, color = Face.Slate.ink.copy(alpha = .8f), size = 15.sp, align = androidx.compose.ui.text.style.TextAlign.Start, maxLines = 1, face = Face.Slate)
+                    Label(m.title, size = 20.sp, maxLines = 2, align = androidx.compose.ui.text.style.TextAlign.Start)
+                    Body(m.artist, color = Deck.dim, size = 15.sp, align = androidx.compose.ui.text.style.TextAlign.Start, maxLines = 1)
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                IconBtn(R.drawable.ic_skip_back, stringResource(R.string.media_previous), a.prev, ghost = true, size = 60.dp, tint = Face.Slate.ink)
+                IconBtn(R.drawable.ic_skip_back, stringResource(R.string.media_previous), a.prev, ghost = true, size = 60.dp, tint = Deck.text)
                 IconBtn(if (m.playing) R.drawable.ic_pause else R.drawable.ic_play, stringResource(if (m.playing) R.string.media_pause else R.string.media_play), a.toggle, primary = true, size = 68.dp)
-                IconBtn(R.drawable.ic_skip_forward, stringResource(R.string.media_next), a.next, ghost = true, size = 60.dp, tint = Face.Slate.ink)
+                IconBtn(R.drawable.ic_skip_forward, stringResource(R.string.media_next), a.next, ghost = true, size = 60.dp, tint = Deck.text)
             }
           }
         }
@@ -100,7 +109,7 @@ private fun TvScreen(m: MediaState, a: MediaActions, active: Boolean) = BoxWithC
 
 @Composable
 private fun Notice(icon: Int, text: String) = Column(Modifier.riseIn(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-    EngIc(icon, Face.Slate, size = 36.dp); Engraved(text, Face.Slate, size = 15.sp)
+    Ic(icon, tint = Deck.dim, size = 36.dp); Label(text, size = 15.sp, color = Deck.dim, weight = FontWeight.Normal)
 }
 
 /** LED segments on the soundbar; tap or drag anywhere along it (the touch area is taller than the bar). */
@@ -119,7 +128,7 @@ private fun SoundbarVolume(value: Float, onChange: (Float) -> Unit, modifier: Mo
         .pointerInput(Unit) { detectHorizontalDragGestures { c, _ -> cb.value((c.position.x / w).coerceIn(0f, 1f)) } }) {
         val n = 20; val gap = 3.dp.toPx(); val sw = (size.width - 16.dp.toPx() - gap * (n - 1)) / n; val sh = 6.dp.toPx()
         val lit = (v.value * n).roundToInt()
-        for (i in 0 until n) drawRoundRect(if (i < lit) Tokens.Greek.flame else Color.Black.copy(alpha = .28f), // lit = fire-bowl amber, unlit = carved notch
+        for (i in 0 until n) drawRoundRect(if (i < lit) Deck.hi else Color.White.copy(alpha = .12f),
             Offset(8.dp.toPx() + i * (sw + gap), (size.height - sh) / 2), Size(sw, sh), CornerRadius(2.dp.toPx()))
     }
 }
@@ -127,92 +136,79 @@ private fun SoundbarVolume(value: Float, onChange: (Float) -> Unit, modifier: Mo
 // ---------- garage ----------
 
 /**
- * Settings page: a workshop corner of the ruins. Hero = the notice board listing every registry page with an on/off switch
- * (required pages show a lock). Everything else is a small object on the right: clipboard (guide),
- * plate (version, tap = check), knob (check for updates), monitor (paired PC / pair), pair box, e-stop (hold to forget).
+ * Settings page: a garage. The page board on the right wall lists every registry page with an on/off switch (required pages
+ * show a lock). Everything else is an object on the bench: clipboard (guide), plate (version, tap = check for updates),
+ * monitor (paired PC / pair), pair box, e-stop (hold to forget).
  */
 @Composable
 fun GaragePage(g: GarageState, a: GarageActions, active: Boolean, pages: List<HomePage> = HomePages) = Box(Modifier.fillMaxSize()) {
     GarageScene(g, a, active, pages)
-    StoneButton(stringResource(R.string.credits), a.credits, Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(10.dp), size = 11.sp)
+    Btn(stringResource(R.string.credits), a.credits, Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(10.dp), size = 11.sp)
 }
 
 @Composable
 private fun GarageScene(g: GarageState, a: GarageActions, active: Boolean, pages: List<HomePage>) {
+    val t = rememberSceneClock(active)
     val reduced = rememberReducedMotion()
-    val press = remember { Animatable(0f) } // hold progress = how far the e-stop cap is pushed in
     var gone by remember { mutableStateOf(false) }
     val fade by animateFloatAsState(if (gone) 0f else 1f, Motion.spec(reduced, Tokens.Motion.DurMed), finishedListener = { if (gone) { a.forget(); gone = false } }, label = "forget")
     var hint by remember { mutableStateOf(false) }
     LaunchedEffect(hint) { if (hint) { delay(2500); hint = false } }
-    KitScene(SceneData.garage, active) { sc ->
+    SceneView(rememberScene("garage"), fx = { l, s ->
+        if (l.name == "gear") { rot = (t.value % Tokens.Motion.LoopHue) * 360f / Tokens.Motion.LoopHue; pivot = s.at((l.rect[0] + l.rect[2]) / 2, l.rect[3]) }
+    }) { sc ->
         with(sc) {
+            val dark = Color(0xFF1B1C20)
             PageBoard(pages, g.disabled, a.setPage, Modifier.anchor("board"))
             val guideLabel = stringResource(R.string.guide)
-            Column(Modifier.anchor("guide", 48.dp).semantics(mergeDescendants = true) { contentDescription = guideLabel; role = Role.Button }.pressable(onTap = a.guide),
+            Column(Modifier.anchor("guide", 56.dp).semantics(mergeDescendants = true) { contentDescription = guideLabel; role = Role.Button }.pressable(onTap = a.guide),
                 Arrangement.Center, Alignment.CenterHorizontally) {
-                EngIc(R.drawable.ic_play, size = 18.dp); Engraved(guideLabel, size = 11.sp)
+                Ic(R.drawable.ic_play, tint = dark, size = 30.dp); Text(guideLabel, color = dark, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             }
             val versionLabel = stringResource(R.string.version_check, g.version)
             Box(Modifier.anchor("plate", minH = 48.dp).semantics { contentDescription = versionLabel; role = Role.Button }.pressable(onTap = { if (!g.checking) a.check() }), Alignment.Center) {
-                Engraved("v${g.version}", size = 12.sp)
+                Text("v${g.version}", color = dark, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 18.sp, maxLines = 1)
             }
             val checkLabel = stringResource(R.string.check_updates)
             Box(Modifier.anchor("check", 48.dp).semantics { contentDescription = checkLabel; role = Role.Button }.pressable(onTap = { if (!g.checking) a.check() }), Alignment.Center) {
                 val spin = if (g.checking) infinite(1100) else null
                 val ok by animateFloatAsState(if (g.upToDate) 1f else 0f, Motion.spec(reduced, Tokens.Motion.DurMed), label = "ok")
-                Ic(R.drawable.ic_refresh, Modifier.graphicsLayer { rotationZ = (spin?.value ?: 0f) * 360f; alpha = 1f - ok }, Deck.text, 18.dp)
-                Ic(R.drawable.ic_check, Modifier.graphicsLayer { alpha = ok; scaleX = .6f + .4f * ok; scaleY = scaleX }, Deck.hi, 18.dp)
+                Ic(R.drawable.ic_refresh, Modifier.graphicsLayer { rotationZ = (spin?.value ?: 0f) * 360f; alpha = 1f - ok }, dark, 24.dp)
+                Ic(R.drawable.ic_check, Modifier.graphicsLayer { alpha = ok; scaleX = .6f + .4f * ok; scaleY = scaleX }, Tokens.Colors.accent, 24.dp)
             }
             val pairLabel = stringResource(R.string.pair_computer)
             Column(Modifier.anchor("monitor").graphicsLayer { alpha = fade }.then(if (g.pc == null) Modifier.semantics { contentDescription = pairLabel; role = Role.Button }.pressable(onTap = a.pair) else Modifier),
                 Arrangement.Center, Alignment.CenterHorizontally) {
                 if (g.pc != null) {
-                    Engraved(g.pc, Face.Slate, Modifier.padding(horizontal = 6.dp), size = 11.sp)
-                    EngIc(when { g.via?.contains("USB", true) == true -> R.drawable.ic_usb; g.via == "wifi" -> R.drawable.ic_wifi; else -> R.drawable.ic_bluetooth }, Face.Slate, size = 14.dp)
-                } else EngIc(R.drawable.ic_plus, Face.Slate, size = 18.dp)
+                    Ic(R.drawable.ic_desktop, tint = Deck.text, size = 30.dp)
+                    Label(g.pc, Modifier.padding(horizontal = 8.dp), weight = FontWeight.Medium)
+                    Ic(when { g.via?.contains("USB", true) == true -> R.drawable.ic_usb; g.via == "wifi" -> R.drawable.ic_wifi; else -> R.drawable.ic_bluetooth }, tint = Deck.hi, size = 18.dp)
+                } else { Ic(R.drawable.ic_desktop, tint = Deck.dim, size = 30.dp); Ic(R.drawable.ic_plus, tint = Deck.dim, size = 20.dp) }
             }
-            Box(Modifier.anchor("pair", 48.dp).semantics { contentDescription = pairLabel; role = Role.Button }.pressable(onTap = a.pair), Alignment.Center) {
-                EngIc(R.drawable.ic_pair, Face.Terra, size = 18.dp)
+            Box(Modifier.anchor("pair", 56.dp).semantics { contentDescription = pairLabel; role = Role.Button }.pressable(onTap = a.pair), Alignment.Center) {
+                Ic(R.drawable.ic_pair, tint = Deck.text, size = 30.dp)
             }
             if (g.pc != null) {
                 val r = rect("forget")
-                EStopCap(press, fade, Modifier.anchor("forget"))
-                HoldButton(null, stringResource(R.string.forget_computer), { gone = true }, Modifier.anchor("forget", 56.dp), onTap = { hint = true }, bg = Color.Transparent,
-                    fill = press, showFill = false, onCancel = { hint = true })
+                HoldButton(null, stringResource(R.string.forget_computer), { gone = true }, Modifier.anchor("forget", 64.dp), onTap = { hint = true }, bg = Color.Transparent, onCancel = { hint = true })
                 if (hint && r != null) {
                     val d = LocalDensity.current
-                    Box(Modifier.offset { androidx.compose.ui.unit.IntOffset(0, (r.top - with(d) { 48.dp.toPx() }).roundToInt()) }.fillMaxWidth().wrapContentWidth(Alignment.End).padding(end = 12.dp).riseIn()) {
-                        Tabula { Engraved(stringResource(R.string.forget_hint), size = 13.sp) } }
+                    Box(Modifier.offset { androidx.compose.ui.unit.IntOffset(0, (r.top - with(d) { 48.dp.toPx() }).roundToInt()) }.fillMaxWidth().wrapContentWidth().riseIn()) {
+                        Plaque { Label(stringResource(R.string.forget_hint), size = 13.sp, weight = FontWeight.Normal) } }
                 }
             }
         }
     }
 }
 
-/**
- * The e-stop's red cap, flat like the scene: a red disc with a hard darker lower half. Held, it sinks into the gold box
- * (shrinks and drops, transform only) while a dark socket ring shows around it (opacity only).
- */
+/** The page board: one card per page; tap a card to switch it. Cards grow to fill the board, as many columns as fit. */
 @Composable
-private fun EStopCap(press: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>, fade: Float, modifier: Modifier) = Canvas(modifier.graphicsLayer {
-    val p = press.value; scaleX = 1f - .2f * p; scaleY = scaleX; translationY = p * size.height * .06f; alpha = fade
-}) {
-    val r = size.minDimension * .44f
-    drawCircle(Color(0xFF7A231C), r * 1.08f, alpha = press.value) // socket
-    drawCircle(Color(0xFFC8463A), r)
-    drawArc(Color(0xFF9C3027), 0f, 180f, true, topLeft = center - Offset(r, r), size = Size(r * 2, r * 2))
-    drawCircle(Color(0xFFC8463A), r * .62f)
-}
-
-/** The notice board: one pinned paper card per page; tap a card to switch it. Cards grow to fill the board (2 rows past 4 pages). */
-@Composable
-private fun PageBoard(pages: List<HomePage>, disabled: Set<String>, setPage: (String, Boolean) -> Unit, modifier: Modifier) = BoxWithConstraints(modifier.padding(6.dp)) {
-    val cols = if (pages.size <= 4) pages.size.coerceAtLeast(1) else (pages.size + 1) / 2
+private fun PageBoard(pages: List<HomePage>, disabled: Set<String>, setPage: (String, Boolean) -> Unit, modifier: Modifier) = BoxWithConstraints(modifier.panel(Deck.panel.copy(alpha = .9f), Tokens.Radius.lg).padding(8.dp)) {
+    val gap = 6.dp
+    val cols = ((maxWidth + gap) / (92.dp + gap)).toInt().coerceIn(1, pages.size.coerceAtLeast(1))
     val rows = (pages.size + cols - 1) / cols
-    val gap = if (cols > 3) 6.dp else 12.dp
-    val w = minOf((maxWidth - gap * (cols - 1)) / cols, 190.dp)
-    val h = minOf((maxHeight - gap * (rows - 1)) / rows, 132.dp)
+    val w = (maxWidth - gap * (cols - 1)) / cols
+    val h = minOf((maxHeight - gap * (rows - 1)) / rows, 96.dp)
     Column(Modifier.fillMaxSize(), Arrangement.spacedBy(gap, Alignment.CenterVertically), Alignment.CenterHorizontally) {
         pages.chunked(cols).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(gap)) { row.forEach { p -> PageCard(p, p.required || p.id !in disabled, setPage, Modifier.size(w, h)) } }
@@ -226,18 +222,15 @@ private fun PageCard(p: HomePage, on: Boolean, setPage: (String, Boolean) -> Uni
     val dim by animateFloatAsState(if (on) 1f else .55f, Motion.spec(reduced, Tokens.Motion.DurMed), label = "card")
     val title = stringResource(p.title)
     val state = stringResource(if (p.required) R.string.state_always_on else if (on) R.string.state_on else R.string.state_off)
-    Box(modifier
+    Column(modifier
         .semantics(mergeDescendants = true) { contentDescription = title; role = Role.Switch; stateDescription = state
             if (!p.required) onClick { setPage(p.id, !on); true } }
         .then(if (p.required) Modifier else Modifier.pressable(onTap = { setPage(p.id, !on) }))
-        .graphicsLayer { alpha = dim }) {
-        Column(Modifier.fillMaxSize().padding(top = 6.dp).stone(Face.Marble, p.id.hashCode()).padding(start = 6.dp, end = 0.dp, bottom = 8.dp), Arrangement.SpaceBetween) {
-            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) { // icon + switch on top, title below: fits 8 pages on the board
-                EngIc(p.icon, size = 22.dp)
-                if (p.required) Box(Modifier.size(48.dp), Alignment.Center) { EngIc(R.drawable.ic_lock, size = 18.dp, ink = Deck.dim) } else Toggle(on, null, title)
-            }
-            Engraved(title, Face.Marble, Modifier.padding(end = 4.dp), size = 11.sp, maxLines = 2, align = androidx.compose.ui.text.style.TextAlign.Start)
+        .graphicsLayer { alpha = dim }.panel(Deck.bezel).padding(start = 8.dp, bottom = 6.dp), Arrangement.SpaceBetween) {
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) { // icon + switch on top, title below
+            Ic(p.icon, tint = if (on) Deck.hi else Deck.dim, size = 20.dp)
+            if (p.required) Box(Modifier.size(48.dp), Alignment.Center) { Ic(R.drawable.ic_lock, tint = Deck.dim, size = 16.dp) } else Toggle(on, null, title)
         }
-        Box(Modifier.align(Alignment.TopCenter).size(12.dp).clip(CircleShape).background(Tokens.Greek.bronzeDk).padding(2.dp).clip(CircleShape).background(Tokens.Greek.bronzeHi)) // bronze pin
+        Label(title, Modifier.padding(end = 4.dp), size = 11.sp, maxLines = 1, align = androidx.compose.ui.text.style.TextAlign.Start)
     }
 }

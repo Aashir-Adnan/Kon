@@ -1,18 +1,21 @@
 package app.companion.scenery
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import app.companion.ui.Deck
+import app.companion.ui.theme.Tokens
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -26,7 +29,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
-/** Index of the item whose centre is nearest the row's centre (the selected gateway), or -1 when empty. */
+/** Index of the item whose centre is nearest the row's centre (the selected tile), or -1 when empty. */
 fun centredItem(state: LazyListState): Int {
     val info = state.layoutInfo
     val mid = (info.viewportStartOffset + info.viewportEndOffset) / 2
@@ -34,27 +37,24 @@ fun centredItem(state: LazyListState): Int {
 }
 
 /**
- * The launcher's carousel of gateways: one gateway sprite per entry on the launcher stage (put it on
- * `Modifier.anchor("focal")` of SceneData.launcher). Swipe or fling to move; it snaps so one gateway sits in the
- * centre (the selected one, drawn full size; the others shrink and fade with distance). Stateless about the entries:
- * the launcher page owns them.
+ * The launcher's carousel of app tiles (put it on the launcher scene's TV, `Modifier.anchor("focal")`). Swipe or fling to move;
+ * it snaps so one tile sits in the centre (the selected one, full size; the others shrink and fade with distance). Stateless
+ * about the entries: the launcher page owns them.
  *
- * - [count] entries; [content] draws entry i inside its gateway's opening (icon + name), sized to the opening.
+ * - [count] entries; [content] draws entry i inside its tile (icon + name).
  * - [onSelect] fires when a different entry settles in the centre; [onActivate] when the centred one is tapped.
- *   Tapping a side gateway scrolls it to the centre.
- * - [onAdd]: when set, a ghost (greyed) gateway after the last entry adds one on tap; it draws [addContent].
+ *   Tapping a side tile scrolls it to the centre.
+ * - [onAdd]: when set, a ghost (dimmed) tile after the last entry adds one on tap; it draws [addContent].
  * - [key]: a stable key per entry (e.g. its id) so the row keeps its place when entries are added or removed.
- * - Removing: the page decides how (e.g. a HoldButton over the selected gateway, see the launcher page); this
- *   component only reports the selection.
  */
 @Composable
-fun GatewayCarousel(
+fun TileCarousel(
     count: Int,
     modifier: Modifier = Modifier,
     state: LazyListState = rememberLazyListState(),
     onSelect: (Int) -> Unit = {},
     onActivate: (Int) -> Unit = {},
-    desc: (Int) -> String = { "Gateway ${it + 1}" },
+    desc: (Int) -> String = { "${it + 1}" },
     key: (Int) -> Any = { it },
     onAdd: (() -> Unit)? = null,
     addContent: @Composable BoxScope.() -> Unit = {},
@@ -69,9 +69,8 @@ fun GatewayCarousel(
             if (it in 0 until count) select.value(it)
         }
     }
-    val g = SceneData.gateway; val open = g.anchors.getValue("opening")
     BoxWithConstraints(modifier) {
-        val h = maxHeight; val w = gatewayWidth(h)
+        val h = maxHeight * .86f; val w = tileWidth(h)
         val side = ((maxWidth - w) / 2).coerceAtLeast(0.dp)
         LazyRow(Modifier.fillMaxSize(), state, PaddingValues(horizontal = side), verticalAlignment = Alignment.CenterVertically,
             flingBehavior = rememberSnapFlingBehavior(state)) {
@@ -92,11 +91,10 @@ fun GatewayCarousel(
                         else if (centredItem(state) == i) onActivate(i)
                         else scope.launch { if (reduced) state.scrollToItem(i) else state.animateScrollToItem(i) }
                     })) {
-                    Image(painterResource(g.res), null, Modifier.fillMaxSize(),
-                        colorFilter = if (ghost) ghostFilter else null)
-                    BoxWithConstraints(Modifier.fillMaxSize()) {
-                        Box(Modifier.offset(maxWidth * open[0], maxHeight * open[1]).size(maxWidth * (open[2] - open[0]), maxHeight * (open[3] - open[1])),
-                            Alignment.Center) { if (ghost) addContent() else content(i) }
+                    Box(Modifier.fillMaxSize().padding(horizontal = 6.dp).clip(RoundedCornerShape(Tokens.Radius.lg))
+                        .background(if (ghost) Color.White.copy(alpha = .06f) else Deck.panel.copy(alpha = .92f))
+                        .border(2.dp, if (ghost) Deck.bezel else Color.Transparent, RoundedCornerShape(Tokens.Radius.lg)).padding(8.dp), Alignment.Center) {
+                        if (ghost) addContent() else content(i)
                     }
                 }
             }
@@ -104,7 +102,5 @@ fun GatewayCarousel(
     }
 }
 
-private val ghostFilter = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
-
-/** Slot width of one gateway at [height]: the sprite has empty margins left and right, so neighbours sit close. */
-fun gatewayWidth(height: Dp): Dp = height * (SceneData.gateway.w.toFloat() / SceneData.gateway.h) * .78f
+/** Slot width of one tile at [height]. */
+fun tileWidth(height: Dp): Dp = height * .8f

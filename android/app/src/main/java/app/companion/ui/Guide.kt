@@ -39,17 +39,17 @@ fun Stepper(done: List<Boolean>, current: Int, modifier: Modifier = Modifier) = 
         Box(Modifier.size(28.dp).semantics { contentDescription = sd }
             .clip(CircleShape).background(if (d) Deck.ok else Deck.panel).then(if (cur) Modifier.border(2.dp, Deck.accent, CircleShape) else Modifier), Alignment.Center) {
             if (cur) Box(Modifier.fillMaxSize().graphicsLayer { scaleX = 1f + .6f * ring.value; scaleY = scaleX; alpha = .45f * (1f - ring.value) }.border(2.dp, Deck.hi, CircleShape))
-            if (d) DrawnCheck(color = Face.Olive.ink, size = 16.dp) else Ic(Steps[i], tint = if (cur) Deck.hi else Deck.dim, size = 16.dp)
+            if (d) DrawnCheck(color = Deck.bg, size = 16.dp) else Ic(Steps[i], tint = if (cur) Deck.hi else Deck.dim, size = 16.dp)
         }
     }
 }
 
 @Composable private fun PermTile(icon: Int, desc: String, granted: Boolean, onTap: () -> Unit) {
     val d = if (granted) stringResource(R.string.allowed_suffix, desc) else desc
-    Box(Modifier.size(96.dp).semantics { contentDescription = d }.pressable(onTap = onTap).stone(Face.Marble, icon), Alignment.Center) {
-        EngIc(icon, size = 36.dp)
+    Box(Modifier.size(96.dp).semantics { contentDescription = d }.pressable(onTap = onTap).panel(), Alignment.Center) {
+        Ic(icon, tint = Deck.text, size = 36.dp)
         Box(Modifier.align(Alignment.BottomEnd).padding(6.dp).size(28.dp).clip(CircleShape).background(if (granted) Deck.ok else Deck.bezel), Alignment.Center) {
-            if (granted) DrawnCheck(color = Face.Olive.ink, size = 18.dp) else Ic(R.drawable.ic_lock, tint = Deck.dim, size = 16.dp) }
+            if (granted) DrawnCheck(color = Deck.bg, size = 18.dp) else Ic(R.drawable.ic_lock, tint = Deck.dim, size = 16.dp) }
     }
 }
 
@@ -94,9 +94,9 @@ fun GuideScreen(btGranted: Boolean, camGranted: Boolean, onBt: () -> Unit, onCam
         Row(Modifier.fillMaxWidth().padding(horizontal = Tokens.Space.xl).padding(bottom = Tokens.Space.xl), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             if (step > 0) IconBtn(R.drawable.ic_arrow_right, stringResource(R.string.back), { step-- }, ghost = true, size = 48.dp, modifier = Modifier.graphicsLayer { scaleX = -1f }) else Spacer(Modifier.size(48.dp))
             when (step) {
-                4 -> StoneButton(stringResource(R.string.open_scanner), onScan, face = Face.Bronze, icon = R.drawable.ic_camera)
-                3 -> Box(Modifier.graphicsLayer { alpha = .45f }) { StoneButton(stringResource(R.string.next_waiting), {}, face = Face.Bronze) }
-                else -> StoneButton(stringResource(R.string.next), { step++ }, face = Face.Bronze, icon = R.drawable.ic_arrow_right)
+                4 -> Btn(stringResource(R.string.open_scanner), onScan, primary = true, icon = R.drawable.ic_camera)
+                3 -> Box(Modifier.graphicsLayer { alpha = .45f }) { Btn(stringResource(R.string.next_waiting), {}, primary = true) }
+                else -> Btn(stringResource(R.string.next), { step++ }, primary = true, icon = R.drawable.ic_arrow_right)
             }
         }
     }

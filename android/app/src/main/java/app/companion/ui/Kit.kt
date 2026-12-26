@@ -40,15 +40,15 @@ private val Ease = Tokens.Motion.easeOut
 fun Ic(id: Int, modifier: Modifier = Modifier, tint: Color = Deck.text, size: Dp = 24.dp) =
     Icon(painterResource(id), null, modifier.size(size), tint)
 
-/** Round icon button: a cast coin (primary = bronze, else marble; ghost = the icon engraved on whatever is behind). [desc] is the accessibility label. */
+/** Round icon button; [desc] is the accessibility label (no visible text by design). */
 @Composable
 fun IconBtn(icon: Int, desc: String, onClick: () -> Unit, modifier: Modifier = Modifier, primary: Boolean = false,
             ghost: Boolean = false, size: Dp = 56.dp, tint: Color? = null) {
     val size = maxOf(size, 48.dp) // touch target floor
-    val face = if (primary) Face.Bronze else Face.Marble
-    Box(modifier.size(size).semantics { contentDescription = desc; role = Role.Button }.pressable(onTap = onClick)
-        .then(if (ghost) Modifier else Modifier.clip(CircleShape).background(face.edge).padding(3.dp).clip(CircleShape).stone(face, icon, chipped = false)),
-        Alignment.Center) { if (ghost && tint != null) Ic(icon, tint = tint, size = if (size > 60.dp) 32.dp else 24.dp) else EngIc(icon, face, size = if (size > 60.dp) 32.dp else 24.dp) }
+    val bg = if (primary) Deck.accent else if (ghost) Color.Transparent else Deck.bezel
+    val fg = tint ?: if (primary) Deck.onAccent else if (ghost) Deck.dim else Deck.text
+    Box(modifier.size(size).semantics { contentDescription = desc; role = Role.Button }.pressable(onTap = onClick).clip(CircleShape).background(bg),
+        Alignment.Center) { Ic(icon, tint = fg, size = if (size > 60.dp) 32.dp else 24.dp) }
 }
 
 @Composable
@@ -74,9 +74,8 @@ fun Orb(icon: Int, modifier: Modifier = Modifier, tint: Color = Deck.dim, ring: 
     Box(modifier.size(size), Alignment.Center) {
         if (ring) Box(Modifier.fillMaxSize().graphicsLayer { val p = t.value; scaleX = 0.85f + 0.85f * p; scaleY = scaleX; alpha = 0.45f * (1f - p) }
             .border(2.dp, tint, CircleShape))
-        Box(Modifier.fillMaxSize().clip(CircleShape).background(Face.Marble.edge).padding(4.dp).clip(CircleShape).stone(Face.Marble, icon, chipped = false), Alignment.Center) {
-            if (content != null) content() else EngIc(icon, Face.Marble, size = 48.dp, ink = if (tint == Deck.dim) Face.Marble.ink else tint) }
-        badge?.let { Coin(it, Face.Bronze, Modifier.align(Alignment.BottomEnd).size(40.dp), 20.dp) }
+        Box(Modifier.fillMaxSize().clip(CircleShape).background(Deck.panel), Alignment.Center) { if (content != null) content() else Ic(icon, tint = tint, size = 48.dp) }
+        badge?.let { Box(Modifier.align(Alignment.BottomEnd).size(40.dp).clip(CircleShape).background(Deck.bezel), Alignment.Center) { Ic(it, tint = Deck.dim, size = 20.dp) } }
     }
 }
 
@@ -87,7 +86,7 @@ fun Wire(modifier: Modifier = Modifier, cut: Boolean = false) {
     val t = infinite(1500, easing = Tokens.Motion.easeInOut)
     Canvas(modifier.width(86.dp).height(8.dp)) {
         val y = size.height / 2
-        drawLine(Deck.dim, Offset(0f, y), Offset(size.width, y), 2.dp.toPx(), cap = StrokeCap.Round,
+        drawLine(Deck.bezel, Offset(0f, y), Offset(size.width, y), 2.dp.toPx(), cap = StrokeCap.Round,
             pathEffect = if (cut) androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 8.dp.toPx())) else null)
         if (!cut) for (i in 0..2) {
             val p = (t.value + i / 3f) % 1f
@@ -108,8 +107,8 @@ enum class TxState { Idle, Live, Bad }
 /** USB + Bluetooth chips with a status dot. */
 @Composable
 fun Transports(usb: TxState, bt: TxState) = Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-    for ((ic, s) in listOf(R.drawable.ic_usb to usb, R.drawable.ic_bluetooth to bt)) Box(Modifier.size(40.dp).stone(Face.Marble, ic), Alignment.Center) {
-        EngIc(ic, Face.Marble, size = 20.dp, ink = if (s == TxState.Live) Deck.hi else Deck.dim)
+    for ((ic, s) in listOf(R.drawable.ic_usb to usb, R.drawable.ic_bluetooth to bt)) Box(Modifier.size(40.dp).clip(RoundedCornerShape(Tokens.Radius.md)).background(Deck.panel), Alignment.Center) {
+        Ic(ic, tint = if (s == TxState.Live) Deck.hi else Deck.dim, size = 20.dp)
         Box(Modifier.align(Alignment.TopEnd).padding(5.dp).size(7.dp).background(when (s) { TxState.Live -> Deck.ok; TxState.Bad -> Deck.danger; else -> Deck.dim }, CircleShape))
     }
 }
@@ -142,10 +141,9 @@ fun Toggle(on: Boolean, onChange: ((Boolean) -> Unit)?, desc: String, modifier: 
     val reduced = rememberReducedMotion()
     val x by animateFloatAsState(if (on) 1f else 0f, Motion.spec(reduced, Tokens.Motion.DurMed), label = "tg")
     Box(modifier.size(48.dp).then(if (onChange == null) Modifier else Modifier.semantics { contentDescription = desc; role = Role.Switch }.pressable(onTap = { onChange(!on) })), Alignment.Center) { // 48dp touch box around the 48x28 track
-        Box(Modifier.size(48.dp, 28.dp).clip(RoundedCornerShape(14.dp)).background(Tokens.Greek.groove)) { // carved groove; olive inlay fades in when on
-            Box(Modifier.fillMaxSize().graphicsLayer { alpha = x }.background(Deck.ok))
-            Box(Modifier.padding(3.dp).size(22.dp).graphicsLayer { translationX = x * 20.dp.toPx() }.clip(CircleShape).background(Tokens.Greek.bronzeDk).padding(2.dp)
-                .clip(CircleShape).background(Tokens.Greek.bronzeFace)) // bronze coin
+        Box(Modifier.size(48.dp, 28.dp).clip(RoundedCornerShape(14.dp)).background(Deck.bezel)) {
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = x }.background(Deck.accent))
+            Box(Modifier.padding(4.dp).size(20.dp).graphicsLayer { translationX = x * 20.dp.toPx() }.background(if (on) Deck.onAccent else Deck.text, CircleShape))
         }
     }
 }

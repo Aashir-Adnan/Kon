@@ -31,7 +31,7 @@ class ClaudeAvatar(
     private val hi: Float = 0.92f,
     private val speed: Float = 0.06f, // stage widths per second
     var still: Boolean = false,
-    private val centreX: Float = 0.5f, // the focused statue: Wave faces it
+    private val centreX: Float = 0.5f, // the focused card: Wave faces it
 ) {
     companion object {
         const val SPEECH_MS = 4500L
@@ -57,7 +57,7 @@ class ClaudeAvatar(
 
     fun state() = AvatarState(x, facing, mode, reaction, speech)
 
-    /** Focus session's kind: waiting makes him wave toward the centre statue for as long as it lasts. */
+    /** Focus session's kind: waiting makes him wave toward the centre card for as long as it lasts. */
     fun attention(kind: ClaudeKind?) {
         waiting = kind == ClaudeKind.Waiting
         if (reaction != Reaction.Celebrate) reaction = if (waiting) Reaction.Wave else Reaction.None

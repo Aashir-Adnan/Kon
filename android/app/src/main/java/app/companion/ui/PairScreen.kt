@@ -60,15 +60,15 @@ fun PairFlow(onPaired: (Pairing) -> Unit, startScanning: Boolean = false, onClos
 fun DevDialog(onDismiss: () -> Unit, onPaired: (Pairing) -> Unit) {
     var hp by remember { mutableStateOf("") }
     var secret by remember { mutableStateOf("") }
-    AlertDialog(onDismissRequest = onDismiss, title = { Engraved(stringResource(R.string.dev_title), size = 18.sp) },
+    AlertDialog(onDismissRequest = onDismiss, title = { Label(stringResource(R.string.dev_title), size = 18.sp) },
         text = { Column {
-            OutlinedTextField(hp, { hp = it }, label = { Prose(stringResource(R.string.dev_host), size = 13.sp) }, singleLine = true)
-            OutlinedTextField(secret, { secret = it }, label = { Prose(stringResource(R.string.dev_secret), size = 13.sp) }, singleLine = true)
+            OutlinedTextField(hp, { hp = it }, label = { Body(stringResource(R.string.dev_host), size = 13.sp) }, singleLine = true)
+            OutlinedTextField(secret, { secret = it }, label = { Body(stringResource(R.string.dev_secret), size = 13.sp) }, singleLine = true)
         } },
         confirmButton = { TextButton({
             runCatching { Pairing("dev", "", B64.dec(secret.trim()), hp.trim()) }.getOrNull()?.let(onPaired)
-        }) { Engraved(stringResource(R.string.dev_connect)) } },
-        dismissButton = { TextButton(onDismiss) { Engraved(stringResource(R.string.cancel)) } })
+        }) { Label(stringResource(R.string.dev_connect)) } },
+        dismissButton = { TextButton(onDismiss) { Label(stringResource(R.string.cancel)) } })
 }
 
 @Composable
@@ -93,7 +93,7 @@ private fun ScanScreen(onFound: (Pairing) -> Unit, onBadCode: () -> Unit, onCanc
         }
         Viewfinder(ok = found != null, bad = bad)
         IconBtn(R.drawable.ic_close, stringResource(R.string.close), onCancel, Modifier.align(Alignment.TopStart).statusBarsPadding().padding(8.dp), ghost = true, size = 48.dp, tint = Color.White)
-        Tabula(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 16.dp)) { Engraved(stringResource(R.string.scan_hint), size = 13.sp) }
+        Plaque(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 16.dp)) { Label(stringResource(R.string.scan_hint), size = 13.sp) }
     }
 }
 

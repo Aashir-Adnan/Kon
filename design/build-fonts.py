@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """python3 design/build-fonts.py <Cinzel[wght].ttf> <Alegreya[wght].ttf>
 -> design/web/fonts/{cinzel,alegreya}.woff2 (canonical web set, copied into desktop/ui/fonts: Tauri serves only desktop/ui),
-   android res/font/{cinzel_bold,alegreya_regular,alegreya_bold}.ttf (static instances: Compose loads them without axis settings).
-Latin-1 + UI punctuation, weight axis narrowed (web) or pinned (Android).
+Latin-1 + UI punctuation, weight axis narrowed. (The phone dropped these fonts with the Greek theme on 2026-12-26; desktop only.)
 Uses the system libharfbuzz-subset (ctypes) and woff2_compress; no Python deps."""
 import ctypes as C, os, shutil, subprocess, sys, tempfile
 
@@ -43,11 +42,7 @@ def subset(src, dst, lo, hi, dflt, woff2=True):
 
 here = os.path.dirname(os.path.abspath(__file__))
 web = os.path.join(here, "web", "fonts"); desk = os.path.join(here, "..", "desktop", "ui", "fonts")
-res = os.path.join(here, "..", "android", "app", "src", "main", "res", "font")
-for d in (web, desk, res): os.makedirs(d, exist_ok=True)
+for d in (web, desk): os.makedirs(d, exist_ok=True)
 subset(sys.argv[1], os.path.join(web, "cinzel.woff2"), 600, 800, 700)
 subset(sys.argv[2], os.path.join(web, "alegreya.woff2"), 400, 700, 400)
 for f in ("cinzel.woff2", "alegreya.woff2"): shutil.copy(os.path.join(web, f), desk)
-subset(sys.argv[1], os.path.join(res, "cinzel_bold.ttf"), 700, 700, 700, woff2=False)
-subset(sys.argv[2], os.path.join(res, "alegreya_regular.ttf"), 400, 400, 400, woff2=False)
-subset(sys.argv[2], os.path.join(res, "alegreya_bold.ttf"), 700, 700, 700, woff2=False)

@@ -8,6 +8,10 @@ import android.content.IntentFilter
 import android.os.BatteryManager
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import app.companion.ui.theme.Tokens
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,7 +31,6 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import app.companion.R
-import app.companion.ui.theme.Tokens.Greek as G
 
 /** Immersive: the system status bar (notifications, clock, signal) stays hidden; a swipe from the top shows it briefly. */
 fun Activity.hideStatusBar() = WindowCompat.getInsetsController(window, window.decorView).run {
@@ -49,21 +52,13 @@ fun rememberBattery(): State<Float?> {
     return level
 }
 
-/**
- * The phone's battery as a small marble chip with a battery cut into it (no percentage text): the cut's fill shows the level,
- * terracotta when low. Same two lips as [EngIc]. Stands in for the hidden status bar.
- */
+/** The phone's battery as a small rounded chip with a battery icon (no percentage text): fill = level, red when low. Stands in for the hidden status bar. */
 @Composable
 fun BatteryChip(modifier: Modifier = Modifier) {
     val level = rememberBattery().value ?: return
     val desc = stringResource(R.string.battery_desc, (level * 100).toInt())
-    val face = Face.Marble
-    Box(modifier.size(40.dp, 24.dp).stone(face, 11, weathered = false).semantics { contentDescription = desc }, Alignment.Center) {
-        Canvas(Modifier.size(24.dp, 12.dp)) {
-            val u = density
-            cell(level, face.hi, Offset(0f, 1f * u)); cell(level, face.lo, Offset(0f, -.5f * u))
-            cell(level, face.ink, Offset.Zero, if (level < .2f) G.terraDk else face.ink)
-        }
+    Box(modifier.size(40.dp, 24.dp).clip(RoundedCornerShape(Tokens.Radius.sm)).background(Deck.panel.copy(alpha = .85f)).semantics { contentDescription = desc }, Alignment.Center) {
+        Canvas(Modifier.size(24.dp, 12.dp)) { cell(level, Deck.dim, Offset.Zero, if (level < .2f) Deck.danger else Deck.text) }
     }
 }
 

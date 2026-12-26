@@ -64,7 +64,7 @@ class SceneScope(val comp: Comp, val w: Float, val h: Float, private val density
 }
 
 /**
- * A Blender-rendered scene: layers drawn back to front with ContentScale.Crop, light layers added
+ * A scene (drop-in folder under assets/scenes, see [SceneData]): layers drawn back to front with ContentScale.Crop, light layers added
  * (BlendMode.Plus), every effect applied in the draw phase. [overlay] places the live controls.
  */
 @Composable
@@ -77,7 +77,7 @@ fun SceneView(comp: Comp, modifier: Modifier = Modifier, fx: LayerFx.(layer: Lay
         val ctx = LocalContext.current
         // decoded off the main thread; the pager composes the next page early, so it is ready before it shows
         val loaded by produceState<Pair<Comp, List<ImageBitmap>>?>(null, comp) {
-            value = comp to withContext(Dispatchers.IO) { comp.layers.map { BitmapFactory.decodeResource(ctx.resources, it.res, BitmapFactory.Options().apply { inScaled = false }).asImageBitmap() } }
+            value = comp to withContext(Dispatchers.IO) { comp.layers.map { l -> ctx.assets.open("${comp.dir}/${l.file}").use { BitmapFactory.decodeStream(it) }.asImageBitmap() } }
         }
         val e = remember { LayerFx() }
         Canvas(Modifier.fillMaxSize()) {

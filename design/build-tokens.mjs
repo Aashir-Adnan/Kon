@@ -51,6 +51,5 @@ g.push('  --g-radius: 10px;',
   '  --g-weathered: url(textures/cracks.svg) right -100px top no-repeat,url(textures/lichen.svg) left bottom no-repeat,url(textures/marble.svg); /* cracks offset: never through a label */',
   '}', '');
 writeFileSync(join(root, 'design/web/greek-tokens.css'), g.join('\n'));
-kt.splice(kt.length - 2, 0, '    object Greek {', ...Object.entries(t.greek).map(([k, v]) => `        val ${k} = Color(0xFF${v.slice(1)})`), '    }');
-writeFileSync(join(ktDir, 'Tokens.kt'), kt.join('\n'));
+// The phone dropped the Greek theme (2026-12-26): Tokens.kt carries no Greek block; the web export above stays for the desktop.
 console.log('tokens: Tokens.kt, tokens.css, design/web/greek-tokens.css written');

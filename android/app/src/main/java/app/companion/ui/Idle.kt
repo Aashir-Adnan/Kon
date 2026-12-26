@@ -13,32 +13,31 @@ import app.companion.ui.theme.Tokens
 
 /**
  * What a page shows in place of its focal content while its feature is inactive (Studio closed, nothing playing, ...).
- * A lamp-lit icon over a carved tabula; the scenery behind is untouched. [action] adds one stone button under it.
- * The only motion is the lamp's slow breathing (opacity + scale, shared tokens, still under reduced motion, off while the page is off-screen).
+ * A softly glowing icon over a small plaque; the scenery behind is untouched. [action] adds one button under it.
+ * The only motion is the glow's slow breathing (opacity + scale, shared tokens, still under reduced motion, off while the page is off-screen).
  */
 @Composable
-fun IdleScreen(icon: Int, title: String, hint: String, active: Boolean, modifier: Modifier = Modifier, face: Face = Face.Marble, iconFace: Face = Face.Slate, // Slate icon = light ink, for dark tablets
-               action: String? = null, onAction: () -> Unit = {}) {
+fun IdleScreen(icon: Int, title: String, hint: String, active: Boolean, modifier: Modifier = Modifier, action: String? = null, onAction: () -> Unit = {}) {
     Column(modifier.fillMaxSize().padding(4.dp).riseIn(), Arrangement.spacedBy(8.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
         Box(Modifier.size(64.dp), Alignment.Center) {
-            if (active) LampGlow()
-            EngIc(icon, iconFace, size = 32.dp)
+            if (active) Glow()
+            Ic(icon, tint = Deck.text, size = 32.dp)
         }
-        Tabula(face = face, seed = title.hashCode()) {
+        Plaque {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Engraved(title, face, size = 16.sp, maxLines = 2)
-                Engraved(hint, face, size = 11.sp, maxLines = 2)
+                Label(title, size = 16.sp, maxLines = 2)
+                Body(hint, color = Deck.dim, size = 12.sp, maxLines = 2)
             }
         }
-        if (action != null) StoneButton(action, onAction, face = Face.Bronze, size = 13.sp)
+        if (action != null) Btn(action, onAction, primary = true, size = 13.sp)
     }
 }
 
-/** Flickering-lamp glow behind the icon: a soft amber disc whose opacity and size breathe slowly. */
+/** Soft accent glow behind the icon: its opacity and size breathe slowly. */
 @Composable
-private fun LampGlow() {
+private fun Glow() {
     val t = infinite(Tokens.Motion.LoopBreathe, easing = Tokens.Motion.easeInOut, reverse = true)
     Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = .35f + .4f * t.value; scaleX = .9f + .2f * t.value; scaleY = scaleX }) {
-        drawCircle(Brush.radialGradient(listOf(Tokens.Greek.flame, Tokens.Greek.flame.copy(alpha = 0f)), center, size.minDimension / 2))
+        drawCircle(Brush.radialGradient(listOf(Deck.hi, Deck.hi.copy(alpha = 0f)), center, size.minDimension / 2))
     }
 }

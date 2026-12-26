@@ -59,8 +59,8 @@ fun Explain(text: String, fixIcon: Int? = null, fixDesc: String = "", onFix: () 
     val state = rememberTooltipState(isPersistent = true)
     val scope = rememberCoroutineScope()
     TooltipBox(TooltipDefaults.rememberRichTooltipPositionProvider(), tooltip = {
-        RichTooltip(colors = TooltipDefaults.richTooltipColors(containerColor = Tokens.Greek.paper, contentColor = Deck.text, actionContentColor = Deck.hi),
-            action = fixIcon?.let { ic -> { StoneButton(fixDesc, { state.dismiss(); onFix() }, face = Face.Bronze, icon = ic) } }) { Prose(text, size = 15.sp, align = androidx.compose.ui.text.style.TextAlign.Start) }
+        RichTooltip(colors = TooltipDefaults.richTooltipColors(containerColor = Deck.panel, contentColor = Deck.text, actionContentColor = Deck.hi),
+            action = fixIcon?.let { ic -> { Btn(fixDesc, { state.dismiss(); onFix() }, primary = true, icon = ic) } }) { Body(text, size = 15.sp, align = androidx.compose.ui.text.style.TextAlign.Start) }
     }, state = state) { content { scope.launch { state.show() } } }
 }
 
@@ -69,9 +69,9 @@ fun ChecklistScreen(pc: String, rows: List<StageRow>, onFix: (Fix) -> Unit, onSe
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().height(52.dp).padding(start = Tokens.Space.lg, end = 8.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Tokens.Space.md)) {
-                Engraved(pc, size = 18.sp)
+                Label(pc, size = 18.sp)
                 // Bluetooth path shown: say why Wi-Fi isn't carrying the link (it keeps being retried)
-                wifiNote?.let { EngIc(R.drawable.ic_wifi_off, size = 18.dp, ink = Deck.dim); Prose(it, color = Deck.dim, size = 14.sp, maxLines = 1) }
+                wifiNote?.let { Ic(R.drawable.ic_wifi_off, tint = Deck.dim, size = 18.dp); Body(it, color = Deck.dim, size = 14.sp, maxLines = 1) }
             }
             IconBtn(R.drawable.ic_settings, stringResource(R.string.settings), onSettings, ghost = true, size = 48.dp)
         }
@@ -102,20 +102,20 @@ private fun ChecklistRow(r: StageRow, pc: String, last: Boolean, onFix: (Fix) ->
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Tokens.Space.md)) {
         val fix = r.fix
         Explain(explain(r, pc), fix?.icon(), fix?.label() ?: "", { fix?.let(onFix) }) { open ->
-            Box(Modifier.size(RowH).semantics { contentDescription = desc }.pressable(onTap = open), Alignment.Center) { // coin: olive done, terracotta failed, marble otherwise
+            Box(Modifier.size(RowH).semantics { contentDescription = desc }.pressable(onTap = open), Alignment.Center) { // round chip, icon tinted by state
                 if (r.status == StageStatus.Now) Box(Modifier.fillMaxSize().graphicsLayer { scaleX = 1f + .6f * pulse.value; scaleY = scaleX; alpha = .45f * (1f - pulse.value) }.border(2.dp, tint, CircleShape))
-                Coin(r.stage.icon(bad), when (r.status) { StageStatus.Ok -> Face.Olive; StageStatus.Bad -> Face.Terra; else -> Face.Marble }, Modifier.fillMaxSize())
+                Chip(r.stage.icon(bad), if (r.status == StageStatus.Dim) Deck.dim else tint, Modifier.fillMaxSize(), bg = Deck.panel)
             }
         }
         Column(Modifier.weight(1f)) {
-            Engraved(label, Face.Marble, size = 14.sp, align = androidx.compose.ui.text.style.TextAlign.Start)
-            if (bad) Prose(r.reason ?: "", color = Deck.danger, size = 14.sp, align = androidx.compose.ui.text.style.TextAlign.Start, maxLines = 1)
+            Label(label, size = 14.sp, align = androidx.compose.ui.text.style.TextAlign.Start)
+            if (bad) Body(r.reason ?: "", color = Deck.danger, size = 14.sp, align = androidx.compose.ui.text.style.TextAlign.Start, maxLines = 1)
         }
         Box(Modifier.widthIn(min = 44.dp), Alignment.Center) {
             when (r.status) {
                 StageStatus.Ok -> DrawnCheck(color = Deck.ok, size = 24.dp)
                 StageStatus.Now -> Spinner(Modifier.size(22.dp))
-                StageStatus.Bad -> r.fix?.let { StoneButton(it.label(), { onFix(it) }, face = Face.Bronze, icon = it.icon(), size = 13.sp) }
+                StageStatus.Bad -> r.fix?.let { Btn(it.label(), { onFix(it) }, primary = true, icon = it.icon(), size = 13.sp) }
                 StageStatus.Dim -> {}
             }
         }

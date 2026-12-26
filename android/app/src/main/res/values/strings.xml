@@ -136,12 +136,8 @@
     <string name="dev_connect">Connect</string>
 
     <!-- credits -->
-    <string name="credits_fonts">Fonts</string>
-    <string name="credits_cinzel">Cinzel, © 2020 The Cinzel Project Authors. SIL Open Font License 1.1.</string>
-    <string name="credits_alegreya">Alegreya, © 2011 The Alegreya Project Authors. SIL Open Font License 1.1.</string>
     <string name="credits_art">Art</string>
-    <string name="credits_art_body">Scenes rendered for Kön in Blender. Vase shapes from Poly Haven (CC0).</string>
-    <string name="credits_licence">Show licence</string>
+    <string name="credits_art_body">Scenes rendered for Kön in Blender.</string>
 
     <!-- Claude Code page -->
     <string name="claude_idle">Idle</string>

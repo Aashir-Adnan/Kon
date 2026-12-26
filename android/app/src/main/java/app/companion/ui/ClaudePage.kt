@@ -16,6 +16,9 @@ import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.border
+import androidx.compose.material3.Text
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,9 +42,9 @@ import app.companion.R
 import app.companion.claude.*
 import app.companion.scenery.BubbleShape
 import app.companion.scenery.ClaudeArt
-import app.companion.scenery.KitScene
+import app.companion.scenery.SceneView
+import app.companion.scenery.rememberScene
 import app.companion.scenery.rememberSceneClock
-import app.companion.scenery.SceneData
 import app.companion.ui.theme.Tokens
 import kotlinx.coroutines.delay
 import kotlin.math.abs
@@ -50,19 +53,13 @@ class ClaudeActions(val installHooks: () -> Unit = {}) {
     constructor(m: ClaudeModule) : this(m::requestInstallHooks)
 }
 
-/** Statue / glow colour for a session state. */
 @androidx.annotation.StringRes
 fun claudeLabelRes(k: ClaudeKind): Int = when (k) {
     ClaudeKind.Idle -> R.string.claude_idle; ClaudeKind.Working -> R.string.claude_working; ClaudeKind.Waiting -> R.string.claude_waiting
     ClaudeKind.Finished -> R.string.claude_finished; ClaudeKind.Error -> R.string.claude_error
 }
 
-/** Darker shade of the state colour for text on the cream plaque. */
-private fun claudeInk(k: ClaudeKind): Color = when (k) {
-    ClaudeKind.Working -> Color(0xFF0F7A6E); ClaudeKind.Waiting -> Color(0xFF9A5F0B); ClaudeKind.Finished -> Color(0xFF1B7A4B); ClaudeKind.Error -> Color(0xFFA32B27)
-    else -> ParchmentInk
-}
-
+/** Card border, lamp light and state-line colour for a session state. */
 fun claudeColor(k: ClaudeKind?): Color = when (k) {
     ClaudeKind.Working -> Tokens.Colors.accent
     ClaudeKind.Waiting -> Tokens.Colors.warn
@@ -71,16 +68,14 @@ fun claudeColor(k: ClaudeKind?): Color = when (k) {
     else -> Tokens.Colors.dim
 }
 
-private const val STATUE_STEP = .27f // neighbour spacing, fraction of the stage width
-private const val AVATAR_H = .22f      // avatar height, fraction of the stage
-private const val SET_BACK = .02f      // pedestals stand on the floor this far behind its front edge (a fraction of the stage); he walks in front
-private const val PEDESTAL_W = .2f   // pedestal width, fraction of the stage width (centre statue; neighbours scale down)
-private val ParchmentInk = Color(0xFF3A2E28)
+private const val CARD_STEP = .27f  // neighbour spacing, fraction of the stage width
+private const val AVATAR_H = .22f    // avatar height, fraction of the stage
+private const val CARD_W = .22f      // centre card width, fraction of the stage width (neighbours scale down)
 
 /**
- * The Claude Code page: statues on pedestals (one per session, the one that needs you in the centre) and a small Greek
- * avatar who strolls the ground line and says a quote when tapped. Everything lives inside the kit's `focal` rect.
- * Sprites come from [ClaudeArt] (scenery-ui); the stage's bottom edge is the ground line the pedestals and the avatar stand on.
+ * The Claude Code page, on the garage desk: one card per session above the desk (the one that needs you in the centre) and the
+ * pixel mascot, who strolls the desk top below the cards (so he never stands in front of their text) and says a quote when
+ * tapped (tap again to dismiss). The desk lamp takes the centre session's colour. Everything lives inside the scene's `focal` rect.
  */
 @Composable
 fun ClaudePage(c: ClaudeState, active: Boolean, installHooks: () -> Unit = {}) {
@@ -106,15 +101,15 @@ fun ClaudePage(c: ClaudeState, active: Boolean, installHooks: () -> Unit = {}) {
 
     val tint by animateColorAsState(claudeColor(focus?.kind), if (reduced) snap() else tween(Tokens.Motion.DurGlow, easing = Tokens.Motion.easeInOut), label = "tint")
     val lit by animateFloatAsState(if (focus == null) .3f else 1f, Motion.spec(reduced, Tokens.Motion.DurMed), label = "lit")
-    KitScene(SceneData.claude, active, lightTint = tint, lightAlpha = lit) { sc ->
+    SceneView(rememberScene("claude"), fx = { l, _ -> if (l.additive) { filter = ColorFilter.tint(tint, BlendMode.Modulate); alpha = lit } }) { sc ->
         with(sc) {
             val noHooks = c.supported && c.hooks == "not-installed"
-            if (noHooks || (c.supported && c.sessions.isEmpty())) { // idle: say why nothing stands on the pedestals
+            if (noHooks || (c.supported && c.sessions.isEmpty())) { // idle: say why there are no session cards
                 var asked by remember { mutableStateOf(false) }
                 Box(Modifier.anchor("focal")) {
-                    if (noHooks) IdleScreen(R.drawable.ic_claude, stringResource(R.string.idle_hooks_t), stringResource(if (asked) R.string.idle_hooks_asked else R.string.idle_hooks_s), active, iconFace = Face.Marble,
+                    if (noHooks) IdleScreen(R.drawable.ic_claude, stringResource(R.string.idle_hooks_t), stringResource(if (asked) R.string.idle_hooks_asked else R.string.idle_hooks_s), active,
                         action = stringResource(R.string.idle_hooks_btn), onAction = { asked = true; installHooks() })
-                    else IdleScreen(R.drawable.ic_claude, stringResource(R.string.idle_claude_t), stringResource(R.string.idle_claude_s), active, iconFace = Face.Marble)
+                    else IdleScreen(R.drawable.ic_claude, stringResource(R.string.idle_claude_t), stringResource(R.string.idle_claude_s), active)
                 }
             } else
             Stage(view, st, clock, avatar, reduced, c.supported, Modifier.anchor("focal"), second, canSwipe = { d -> carousel.canSwipe(c.sessions, d) }, onSwipe = { d -> carousel.swipe(c.sessions, d); pick++ })
@@ -128,7 +123,7 @@ private fun Stage(view: CarouselView, st: State<AvatarState>, clock: State<Long>
     var owned by remember { mutableStateOf(false) } // this gesture moved the carousel: keep its fling from paging
     val thresholdPx = with(LocalDensity.current) { 56.dp.toPx() }
     val can = rememberUpdatedState(canSwipe); val swipe = rememberUpdatedState(onSwipe)
-    // scrollable, not draggable: a delta it returns unconsumed (no statue that way, or no sessions) goes on to the page
+    // scrollable, not draggable: a delta it returns unconsumed (no card that way, or no sessions) goes on to the page
     // pager through nested scroll, like a LazyRow at its end. draggable kept every drag here, so the page could not be left.
     val scroll = rememberScrollableState { dx ->
         if (!can.value(if (drag + dx < 0) 1 else -1)) { drag = 0f; 0f } else {
@@ -150,10 +145,10 @@ private fun Stage(view: CarouselView, st: State<AvatarState>, clock: State<Long>
             if (!reduced && diff != 0f && view.centre >= 0) { slide.snapTo(diff.coerceIn(-1f, 1f)); slide.animateTo(0f, tween(Tokens.Motion.DurMed, easing = Tokens.Motion.easeOut)) } else slide.snapTo(0f)
         }
         val offsets = if (view.centre < 0) listOf(null to 0) else (-2..2).mapNotNull { o -> view.ordered.getOrNull(view.centre + o)?.let { it to o } }
-        if (view.centre < 0) Statue(null, 0, w, h, slide, false, second, stringResource(if (supported) R.string.claude_none else R.string.claude_unavailable))
-        else offsets.forEach { (s, o) -> Statue(s, o, w, h, slide, true, second) }
+        if (view.centre < 0) SessionCard(null, 0, w, h, slide, second, stringResource(if (supported) R.string.claude_none else R.string.claude_unavailable))
+        else offsets.forEach { (s, o) -> SessionCard(s, o, w, h, slide, second) }
 
-        // avatar on the ground line, in front of the pedestals (feet 6dp below the edge like the sprite's own padding)
+        // avatar on the desk top, below the cards (feet 6dp below the edge like the sprite's own padding)
         val aH = h * AVATAR_H; val aW = aH * ClaudeArt.AvatarAspect
         val avatarDesc = stringResource(R.string.claude_avatar_desc)
         Box(Modifier.offset(y = h - aH + 6.dp).size(aW, aH).graphicsLayer { translationX = st.value.x * with(d) { w.toPx() } - with(d) { aW.toPx() } / 2 }
@@ -165,37 +160,32 @@ private fun Stage(view: CarouselView, st: State<AvatarState>, clock: State<Long>
     }
 }
 
-/** One pedestal + statue. [o] is the slot relative to the centre (-2..2); the empty pedestal is o = 0 with no session. */
+/** One session card: the mascot in the session's pose, its folder name, and for the centre card the state line. [o] is the slot relative to the centre (-2..2); no session = the empty card. */
 @Composable
-private fun BoxWithConstraintsScope.Statue(s: ClaudeSession?, o: Int, w: androidx.compose.ui.unit.Dp, h: androidx.compose.ui.unit.Dp, slide: Animatable<Float, *>, real: Boolean, second: Int, emptyText: String = "") {
+private fun BoxWithConstraintsScope.SessionCard(s: ClaudeSession?, o: Int, w: androidx.compose.ui.unit.Dp, h: androidx.compose.ui.unit.Dp, slide: Animatable<Float, *>, second: Int, emptyText: String = "") {
     val d = LocalDensity.current
-    val scale = when (abs(o)) { 0 -> 1f; 1 -> .7f; else -> .5f }
-    val pw = w * PEDESTAL_W * scale; val ph = pw / ClaudeArt.PedestalAspect
-    val sw = pw * ClaudeArt.StatueOnPedestal; val sh = sw / ClaudeArt.StatueAspect
-    val color by animateColorAsState(claudeColor(s?.kind), tween(Tokens.Motion.DurGlow, easing = Tokens.Motion.easeInOut), label = "statue")
-    val a = when (abs(o)) { 0 -> 1f; 1 -> .75f; else -> .45f }
-    val pose = when (s?.kind) { ClaudeKind.Working -> ClaudeArt.statueChisel; ClaudeKind.Waiting -> ClaudeArt.statueRaised; else -> ClaudeArt.statue }
+    val scale = when (abs(o)) { 0 -> 1f; 1 -> .78f; else -> .6f }
+    val a = when (abs(o)) { 0 -> 1f; 1 -> .8f; else -> .5f }
+    val laneTop = h * (1f - AVATAR_H) - 6.dp           // the cards end above the avatar's walk lane
+    val cw = w * CARD_W; val ch = minOf(laneTop, cw * 1.15f)
+    val color by animateColorAsState(claudeColor(s?.kind), tween(Tokens.Motion.DurGlow, easing = Tokens.Motion.easeInOut), label = "card")
     val idle = s == null || s.kind == ClaudeKind.Idle
+    val pose = when (s?.kind) { ClaudeKind.Working -> ClaudeArt.work; ClaudeKind.Waiting -> ClaudeArt.wave; ClaudeKind.Finished -> ClaudeArt.celebrate; null, ClaudeKind.Idle -> ClaudeArt.rest; else -> ClaudeArt.idle }
     val label = s?.let { stringResource(claudeLabelRes(it.kind)) }
-    val desc = if (s == null) stringResource(R.string.claude_empty_pedestal) else stringResource(R.string.claude_state_desc, s.name, label!!)
-    Box(Modifier.offset(x = w * (.5f + o * STATUE_STEP) - pw / 2, y = h - ph - sh * 1.05f - h * SET_BACK).size(pw, ph + sh * 1.05f)
-        .graphicsLayer { translationX = slide.value * STATUE_STEP * with(d) { w.toPx() }; alpha = a }
-        .semantics { contentDescription = desc }) {
-        // glow behind the statue: tinted by state, plain dim marble for idle / empty
-        Image(painterResource(ClaudeArt.glow), null, Modifier.align(Alignment.TopCenter).offset(y = -sh * .02f).size(sh * 1.1f),
-            colorFilter = if (idle) null else ColorFilter.tint(color, BlendMode.Modulate), alpha = if (idle) .22f else 1f)
-        Image(painterResource(pose), null, Modifier.align(Alignment.TopCenter).offset(y = sh * .05f).size(sw, sh))
-        if (s?.kind == ClaudeKind.Error) Image(painterResource(ClaudeArt.statueCrack), null, Modifier.align(Alignment.TopCenter).offset(y = sh * .05f).size(sw, sh))
-        Image(painterResource(ClaudeArt.pedestal), null, Modifier.align(Alignment.BottomCenter).size(pw, ph))
-        Box(Modifier.align(Alignment.BottomCenter).offset(y = -ph * (1f - ClaudeArt.Plaque.bottom)).size(pw * ClaudeArt.Plaque.width, ph * ClaudeArt.Plaque.height), Alignment.Center) {
-            // the plaque holds all text: folder name, and for the centre statue the state line (no bars behind text)
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                Engraved(s?.name ?: emptyText, Face.Marble, Modifier.padding(horizontal = 3.dp), size = (8 * scale + 2).sp, maxLines = if (s == null) 2 else 1)
-                if (s != null && o == 0) Engraved(
-                    label + (s.tool?.let { " · $it" } ?: "") + " · " + ClaudePageModel.elapsed(s.since, System.currentTimeMillis().also { @Suppress("UNUSED_EXPRESSION") second }),
-                    Face.Marble, size = 9.sp, ink = claudeInk(s.kind))
-            }
+    val desc = if (s == null) emptyText else stringResource(R.string.claude_state_desc, s.name, label!!)
+    val shape = RoundedCornerShape(Tokens.Radius.lg)
+    Column(Modifier.offset(x = w * (.5f + o * CARD_STEP) - cw / 2, y = laneTop - ch).size(cw, ch)
+        .graphicsLayer { translationX = slide.value * CARD_STEP * with(d) { w.toPx() }; alpha = a; scaleX = scale; scaleY = scale; transformOrigin = TransformOrigin(.5f, 1f) }
+        .semantics { contentDescription = desc }
+        .clip(shape).background(Deck.panel.copy(alpha = .92f)).border(2.dp, if (idle) Deck.bezel else color, shape).padding(8.dp),
+        Arrangement.spacedBy(4.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
+        Box(Modifier.weight(1f, fill = false).aspectRatio(ClaudeArt.AvatarAspect)) {
+            Image(painterResource(pose), null, Modifier.fillMaxSize().graphicsLayer { this.alpha = if (s == null) .35f else 1f })
+            if (s?.kind == ClaudeKind.Error) Ic(R.drawable.ic_warning, Modifier.align(Alignment.TopEnd), Deck.danger, 18.dp)
         }
+        Label(s?.name ?: emptyText, size = if (s == null) 11.sp else 13.sp, maxLines = if (s == null) 2 else 1)
+        if (s != null && o == 0) Label(label + (s.tool?.let { " · $it" } ?: "") + " · " + ClaudePageModel.elapsed(s.since, System.currentTimeMillis().also { @Suppress("UNUSED_EXPRESSION") second }),
+            size = 10.sp, color = if (idle) Deck.dim else color, weight = FontWeight.Normal)
     }
 }
 
@@ -226,8 +216,8 @@ private fun BoxWithConstraintsScope.Bubble(st: State<AvatarState>, w: androidx.c
     val shape = remember { BubbleShape() }
     Column(Modifier.align(Alignment.TopStart).offset(y = h - aH - 54.dp).width(bw)
         .graphicsLayer { this.alpha = alpha; translationX = (st.value.x * with(d) { w.toPx() } - with(d) { bw.toPx() } / 2).coerceIn(0f, with(d) { (w - bw).toPx() }); translationY = (1f - alpha) * 6.dp.toPx() }
-        .background(Color(0xFFEFE6D2), shape).padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 6.dp + shape.tail)) {
-        Prose(s.quote.text, color = ParchmentInk, size = 13.sp, align = TextAlign.Start, maxLines = 3) // a sentence: Alegreya, never engraved
-        s.quote.by?.let { Prose("— $it", color = Color(0xFF6B5E50), size = 11.sp, align = TextAlign.Start, maxLines = 1) }
+        .background(Deck.text, shape).padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 6.dp + shape.tail)) {
+        Text(s.quote.text, color = Deck.bg, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        s.quote.by?.let { Text("— $it", color = Deck.bezel, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
     }
 }

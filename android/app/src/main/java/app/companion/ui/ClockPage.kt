@@ -21,8 +21,9 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.companion.scenery.KitScene
-import app.companion.scenery.SceneData
+import app.companion.scenery.SceneView
+import app.companion.scenery.rememberScene
+import app.companion.scenery.rememberSceneClock
 import app.companion.ui.theme.Tokens
 import kotlinx.coroutines.delay
 import java.text.DateFormatSymbols
@@ -30,9 +31,9 @@ import java.time.LocalDateTime
 import java.util.Locale
 
 /**
- * Always-on clock page: the kit's clock scene with the face on its focal anchor (the lit desk). Standalone, needs no link
+ * Always-on clock page: a wall clock in the living room, where the TV hangs on the Spotify page (anchor "focal"). Standalone, needs no link
  * to the desktop. Ticks only while [active] (once a second for analog, once a minute for digital); nothing runs per frame.
- * Tap flips analog/digital (remembered). Night (22:00-06:00) dims the page (the dial stays marble).
+ * Tap flips analog/digital (remembered). Night (22:00-06:00) dims the page.
  */
 @Composable
 fun ClockPage(active: Boolean) {
@@ -53,7 +54,8 @@ fun ClockPage(active: Boolean) {
     Box(Modifier.fillMaxSize().pointerInput(Unit) {
         detectTapGestures { analog = !analog; prefs.edit().putBoolean("analog", analog).apply() }
     }) {
-        KitScene(SceneData.clock, active, overlay = { sc ->
+        val t = rememberSceneClock(active)
+        SceneView(rememberScene("clock"), fx = { l, s -> livingFx(l, s, t.value, Deck.accent, .45f) }, overlay = { sc ->
             with(sc) {
                 // the face drifts a few dp along a slow loop (transform only; steps once a minute) against OLED burn-in
                 val (dx, dy) = driftOffset(now.hour * 60 + now.minute, driftPx)
@@ -66,11 +68,11 @@ fun ClockPage(active: Boolean) {
     }
 }
 
-/** Weekday and date engraved in the marble dial (the clock scene's face; contrast checked by the kit). */
+/** Weekday and date under the time. */
 @Composable
 private fun DateLines(t: LocalDateTime, accent: Color, locale: Locale) {
-    Engraved(weekdayText(t, locale).uppercase(locale), Face.Marble, size = 12.sp, ink = accent)
-    Engraved(t.dayOfMonth.toString() + " " + monthText(t, locale).uppercase(locale), Face.Marble, size = 12.sp)
+    Label(weekdayText(t, locale).uppercase(locale), size = 12.sp, color = accent)
+    Label(t.dayOfMonth.toString() + " " + monthText(t, locale).uppercase(locale), size = 12.sp)
 }
 
 @Composable
@@ -79,10 +81,10 @@ private fun DigitalFace(t: LocalDateTime, is24: Boolean, locale: Locale) {
     BoxWithConstraints(Modifier.fillMaxSize(), Alignment.Center) {
         val size = with(LocalDensity.current) { minOf(maxWidth.toPx() * 0.25f, maxHeight.toPx() * 0.4f).toSp() }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Engraved(tx.time, Face.Marble, size = size, maxLines = 1)
-            if (tx.suffix.isNotEmpty()) Engraved(DateFormatSymbols.getInstance(locale).amPmStrings[if (t.hour < 12) 0 else 1], Face.Marble, size = 11.sp)
+            Label(tx.time, size = size, maxLines = 1)
+            if (tx.suffix.isNotEmpty()) Label(DateFormatSymbols.getInstance(locale).amPmStrings[if (t.hour < 12) 0 else 1], size = 11.sp)
             Spacer(Modifier.height(6.dp))
-            DateLines(t, Tokens.Greek.terraDk, locale)
+            DateLines(t, Deck.hi, locale)
         }
     }
 }
@@ -90,14 +92,16 @@ private fun DigitalFace(t: LocalDateTime, is24: Boolean, locale: Locale) {
 @Composable
 private fun AnalogFace(t: LocalDateTime, locale: Locale) {
     val a = handAngles(t.hour, t.minute, t.second)
-    val ink = Face.Marble.ink; val accent = Tokens.Greek.terraDk
+    val ink = Deck.text; val accent = Deck.hi
     Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
         Canvas(Modifier.weight(1f, fill = false).fillMaxHeight(.7f).aspectRatio(1f)) {
             val c = center; val r = size.minDimension / 2
+            drawCircle(Deck.panel.copy(alpha = .92f), r * 1.08f, c) // the wall clock's dial
+            drawCircle(Deck.bezel, r * 1.08f, c, style = androidx.compose.ui.graphics.drawscope.Stroke(r * .04f))
             for (i in 0 until 60) {
                 val big = i % 5 == 0
                 rotate(i * 6f, c) {
-                    drawLine(if (big) ink else Tokens.Greek.dim, Offset(c.x, c.y - r), Offset(c.x, c.y - r + (if (big) r * .1f else r * .045f)), if (big) r * .03f else r * .012f, StrokeCap.Round)
+                    drawLine(if (big) ink else Deck.dim, Offset(c.x, c.y - r), Offset(c.x, c.y - r + (if (big) r * .1f else r * .045f)), if (big) r * .03f else r * .012f, StrokeCap.Round)
                 }
             }
             fun hand(deg: Float, len: Float, w: Float, col: Color) = rotate(deg, c) { drawLine(col, c, Offset(c.x, c.y - r * len), w, StrokeCap.Round) }
