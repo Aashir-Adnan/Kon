@@ -16,7 +16,6 @@ import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,7 +68,8 @@ fun claudeColor(k: ClaudeKind?): Color = when (k) {
 }
 
 private const val STATUE_STEP = .27f // neighbour spacing, fraction of the stage width
-private const val AVATAR_H = .22f      // avatar height, fraction of the stage; pedestals stand above this floor lane so he never covers a plaque
+private const val AVATAR_H = .22f      // avatar height, fraction of the stage
+private const val SET_BACK = .02f      // pedestals stand on the floor this far behind its front edge (a fraction of the stage); he walks in front
 private const val PEDESTAL_W = .2f   // pedestal width, fraction of the stage width (centre statue; neighbours scale down)
 private val ParchmentInk = Color(0xFF3A2E28)
 
@@ -165,7 +165,7 @@ private fun BoxWithConstraintsScope.Statue(s: ClaudeSession?, o: Int, w: android
     val idle = s == null || s.kind == ClaudeKind.Idle
     val label = s?.let { stringResource(claudeLabelRes(it.kind)) }
     val desc = if (s == null) stringResource(R.string.claude_empty_pedestal) else stringResource(R.string.claude_state_desc, s.name, label!!)
-    Box(Modifier.offset(x = w * (.5f + o * STATUE_STEP) - pw / 2, y = h - ph - sh * 1.05f - (h * AVATAR_H - ph * .25f)).size(pw, ph + sh * 1.05f)
+    Box(Modifier.offset(x = w * (.5f + o * STATUE_STEP) - pw / 2, y = h - ph - sh * 1.05f - h * SET_BACK).size(pw, ph + sh * 1.05f)
         .graphicsLayer { translationX = slide.value * STATUE_STEP * with(d) { w.toPx() }; alpha = a }
         .semantics { contentDescription = desc }) {
         // glow behind the statue: tinted by state, plain dim marble for idle / empty
