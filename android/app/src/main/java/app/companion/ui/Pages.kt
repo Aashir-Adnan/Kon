@@ -201,14 +201,14 @@ private fun GarageScene(g: GarageState, a: GarageActions, active: Boolean, pages
     }
 }
 
-/** The page board: one card per page; tap a card to switch it. Cards grow to fill the board, as many columns as fit. */
+/** The page board: one row per page (icon, title, switch) in two columns; tap a row to switch it. */
 @Composable
-private fun PageBoard(pages: List<HomePage>, disabled: Set<String>, setPage: (String, Boolean) -> Unit, modifier: Modifier) = BoxWithConstraints(modifier.panel(Deck.panel.copy(alpha = .9f), Tokens.Radius.lg).padding(8.dp)) {
-    val gap = 6.dp
-    val cols = ((maxWidth + gap) / (92.dp + gap)).toInt().coerceIn(1, pages.size.coerceAtLeast(1))
+private fun PageBoard(pages: List<HomePage>, disabled: Set<String>, setPage: (String, Boolean) -> Unit, modifier: Modifier) = BoxWithConstraints(modifier.panel(Deck.panel.copy(alpha = .9f), Tokens.Radius.lg).padding(6.dp)) {
+    val gap = 4.dp
+    val cols = if (pages.size > 4) 2 else 1
     val rows = (pages.size + cols - 1) / cols
     val w = (maxWidth - gap * (cols - 1)) / cols
-    val h = minOf((maxHeight - gap * (rows - 1)) / rows, 96.dp)
+    val h = minOf((maxHeight - gap * (rows - 1)) / rows, 52.dp)
     Column(Modifier.fillMaxSize(), Arrangement.spacedBy(gap, Alignment.CenterVertically), Alignment.CenterHorizontally) {
         pages.chunked(cols).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(gap)) { row.forEach { p -> PageCard(p, p.required || p.id !in disabled, setPage, Modifier.size(w, h)) } }
@@ -222,15 +222,13 @@ private fun PageCard(p: HomePage, on: Boolean, setPage: (String, Boolean) -> Uni
     val dim by animateFloatAsState(if (on) 1f else .55f, Motion.spec(reduced, Tokens.Motion.DurMed), label = "card")
     val title = stringResource(p.title)
     val state = stringResource(if (p.required) R.string.state_always_on else if (on) R.string.state_on else R.string.state_off)
-    Column(modifier
+    Row(modifier
         .semantics(mergeDescendants = true) { contentDescription = title; role = Role.Switch; stateDescription = state
             if (!p.required) onClick { setPage(p.id, !on); true } }
         .then(if (p.required) Modifier else Modifier.pressable(onTap = { setPage(p.id, !on) }))
-        .graphicsLayer { alpha = dim }.panel(Deck.bezel).padding(start = 8.dp, bottom = 6.dp), Arrangement.SpaceBetween) {
-        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) { // icon + switch on top, title below
-            Ic(p.icon, tint = if (on) Deck.hi else Deck.dim, size = 20.dp)
-            if (p.required) Box(Modifier.size(48.dp), Alignment.Center) { Ic(R.drawable.ic_lock, tint = Deck.dim, size = 16.dp) } else Toggle(on, null, title)
-        }
-        Label(title, Modifier.padding(end = 4.dp), size = 11.sp, maxLines = 1, align = androidx.compose.ui.text.style.TextAlign.Start)
+        .graphicsLayer { alpha = dim }.panel(Deck.bezel).padding(start = 8.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+        Ic(p.icon, tint = if (on) Deck.hi else Deck.dim, size = 18.dp)
+        Label(title, Modifier.weight(1f), size = 11.sp, align = androidx.compose.ui.text.style.TextAlign.Start)
+        if (p.required) Box(Modifier.size(48.dp), Alignment.Center) { Ic(R.drawable.ic_lock, tint = Deck.dim, size = 16.dp) } else Toggle(on, null, title)
     }
 }
