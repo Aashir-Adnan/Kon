@@ -1,15 +1,12 @@
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 const $ = (s) => document.querySelector(s);
-// Greek kit icons (local sprite in index.html) stand in for the shared sprite's generic ones.
-const GREEK = { soundboard: "l-amphora", settings: "l-stoa" };
-const ic = (n, c = "") => { n = GREEK[n] || n; return `<svg class="i ${c}" aria-hidden="true"><use href="#${n.startsWith("l-") ? n : "i-" + n}"/></svg>`; };
+const ic = (n, c = "") => `<svg class="i ${c}" aria-hidden="true"><use href="#${n.startsWith("l-") ? n : "i-" + n}"/></svg>`;
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const reduce = matchMedia("(prefers-reduced-motion: reduce)");
 const PAIR_TTL_MS = 120000; // a QR is shown for 2 min, then asks for a fresh one
 const tok = (n) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(n)) || 0; // motion tokens live in tokens.css
-// Kön mark (same strokes as design/logo/mark.svg) cast in bronze on a marble medallion.
-const MARK = (cls) => `<svg class="${cls}" viewBox="0 0 512 512" role="img" aria-label="${T.app}"><circle cx="256" cy="256" r="240" class="mk-coin"/><circle cx="256" cy="256" r="212" class="mk-rim"/><path d="M175 150V362M310 150L185 268M235 228L318 362" class="mk-k"/><circle cx="372" cy="170" r="24" class="mk-dot"/></svg>`;
+const MARK_SMALL = "kon-mark-small.svg";
 
 // ---- model -------------------------------------------------------------
 let S = null;                                  // UiState from Rust
@@ -50,35 +47,35 @@ const sd = () => SD[S && S.sounddeck] || SD["not-running"];
 // ---- pieces ------------------------------------------------------------
 const btVis = (big) => {
   const b = bt();
-  return `<div class="tile ${big ? "lg" : ""} ${tint(b.c)} ${col(b.c)}">${ic("bluetooth", big ? "s48" : "")}${b.slash ? '<i class="slash"></i>' : ""}<span class="badge ${col(b.c)}">${ic(b.b)}</span></div>`;
+  return `<div class="tile ${big ? "lg" : ""} ${tint(b.c)} ${col(b.c)}" ${big ? 'style="width:96px;height:96px;border-radius:28px"' : ""}>${ic("bluetooth", big ? "s48" : "")}${b.slash ? '<i class="slash"></i>' : ""}<span class="badge ${col(b.c)}">${ic(b.b)}</span></div>`;
 };
-const bar = (l, r = "") => `<div class="bar">${l}<span class="bar-r">${r}</span></div>`;
+const bar = (l, r = "") => `<div class="bar">${l}<span style="display:flex;gap:4px">${r}</span></div>`;
 const back = `<button class="ibtn" data-go="home" aria-label="${T.nav.back}">${ic("l-back")}</button>`;
-const title = (t) => `<h1 class="carve">${esc(t)}</h1>`;
+const title = (t) => `<span class="ttl">${esc(t)}</span>`;
 const btn = (attrs, icon, label, cls = "") => `<button class="btn ${cls}" ${attrs}>${icon ? ic(icon, "s20") : ""}<span>${esc(label)}</span></button>`;
 const btDetail = () => { const b = bt(); return b.d ? `<div class="${b.st === "error" ? "codechip mono" : b.st === "ready" ? "dim mono" : "dim d"}">${esc(b.d)}</div>` : ""; };
 // Diagnostics for the Bluetooth screen: newest lines, selectable, with copy + open-log-folder buttons.
 const btLogText = () => { const t = S && S.transports.find((x) => x.name === "bluetooth"); return t ? [...(t.lastError ? [T.bt.lastError(t.lastError)] : []), ...t.events.slice(-15)].join("\n") : ""; };
 const btLog = () => {
   const txt = btLogText();
-  return `<div class="btlog"><pre class="mono" tabindex="0" aria-label="${T.bt.log}">${esc(txt || T.bt.logEmpty)}</pre><div class="acts-r"><button class="ibtn sm" data-copy aria-label="${T.bt.copy}" title="${T.bt.copy}">${ic("l-copy", "s20")}</button><button class="ibtn sm" data-logs aria-label="${T.bt.openLogs}" title="${T.bt.openLogs}">${ic("l-folder", "s20")}</button></div></div>`;
+  return `<div class="btlog"><pre class="mono" tabindex="0" aria-label="${T.bt.log}">${esc(txt || T.bt.logEmpty)}</pre><div class="row"><button class="ibtn sm" data-copy aria-label="${T.bt.copy}" title="${T.bt.copy}">${ic("l-copy", "s20")}</button><button class="ibtn sm" data-logs aria-label="${T.bt.openLogs}" title="${T.bt.openLogs}">${ic("l-folder", "s20")}</button></div></div>`;
 };
-const retry = (label) => btn("data-refresh", "refresh", label);
+const retry = (label) => `<button class="ibtn acc" data-refresh aria-label="${label}" title="${label}">${ic("refresh")}</button>`;
 
 function sdTile() {
   const k = S.sounddeck, s = sd();
   const guide = k === "disabled"
-    ? `<div class="guide" id="guide" title="${T.sd.replay}"><div class="node" style="--n:0">${ic("soundboard")}</div><div class="wire" style="--n:0"></div><div class="node" style="--n:1">${ic("settings")}</div><div class="wire" style="--n:1"></div><div class="node" style="--n:2"><div class="sw"></div></div></div><div class="hint">${ic("settings", "s20")} ${T.sd.path}</div>`
+    ? `<div class="guide" id="guide" title="${T.sd.replay}"><div class="node" style="--n:0">${ic("soundboard")}</div><div class="wire" style="--n:0"></div><div class="node" style="--n:1">${ic("settings")}</div><div class="wire" style="--n:1"></div><div class="node" style="--n:2"><div class="sw"></div></div></div><div class="dim hint">${ic("settings", "s20")} ${T.sd.path}</div>`
     : k === "connected" ? ""
     : `<div class="guide"><div class="node">${ic("desktop")}</div><div class="wire"></div><div class="node shim">${ic("soundboard")}</div></div>`;
-  return `<div class="card"><div class="hero"><button class="tile ${tint(s.c)}" data-pop="sd" aria-label="${T.sd.aria(s.t)}">${ic("soundboard", "s32")}<span class="badge ${col(s.c)}">${ic(s.b)}</span></button><div class="hero-t"><small class="carve-sm">${T.sd.name}</small><b>${s.t}</b></div></div>${guide}</div>`;
+  return `<div class="card"><div class="hero"><button class="tile ${tint(s.c)}" data-pop="sd" aria-label="${T.sd.aria(s.t)}">${ic("soundboard", "s32")}<span class="badge ${col(s.c)}">${ic(s.b)}</span></button><div class="hero-t"><small class="dim">${T.sd.name}</small><b>${s.t}</b></div></div>${guide}</div>`;
 }
-// Update banner = tabula ansata: the bronze tablet itself carries the text.
 function banner() {
   if (!upd) return "";
-  if (upd.st === "avail") return `<div class="tablet arrive"><b>${esc(T.upd.ready(upd.v))}</b><button class="btn sm cream" data-install>${T.upd.install}</button><button class="ibtn sm on-bronze" data-later aria-label="${T.upd.later}">${ic("l-x", "s20")}</button></div>`;
-  if (upd.st === "busy") return `<div class="tablet"><b>${esc(T.upd.installing(upd.v))}</b><i class="prog"></i></div>`;
-  return `<div class="tablet err arrive"><b>${T.upd.failed}</b><button class="btn sm cream" data-install>${T.upd.retry}</button><button class="ibtn sm on-bronze" data-later aria-label="${T.upd.dismiss}">${ic("l-x", "s20")}</button></div>`;
+  const t = `<span class="tile sm tint-ok st-ok">${ic("download")}</span>`;
+  if (upd.st === "avail") return `<div class="banner arrive">${t}<b title="${esc(T.upd.ready(upd.v))}">v${esc(upd.v)}</b><button class="ibtn acc sm" data-install aria-label="${T.upd.install}" title="${T.upd.install}">${ic("download", "s20")}</button><button class="ibtn sm" data-later aria-label="${T.upd.later}" title="${T.upd.later}">${ic("l-x", "s20")}</button></div>`;
+  if (upd.st === "busy") return `<div class="banner" title="${esc(T.upd.installing(upd.v))}">${t}<b>v${esc(upd.v)}</b><i class="prog"></i></div>`;
+  return `<div class="banner err arrive"><span class="tile sm tint-err st-err">${ic("warning")}</span><b>${T.upd.failed}</b><button class="ibtn sm" data-install aria-label="${T.upd.retry}" title="${T.upd.retry}">${ic("refresh", "s20")}</button><button class="ibtn sm" data-later aria-label="${T.upd.dismiss}" title="${T.upd.dismiss}">${ic("l-x", "s20")}</button></div>`;
 }
 const ago = (ms) => {
   if (!ms) return T.ago.never;
@@ -111,7 +108,7 @@ function chain() {
   else if (b.st === "wait") st.adapter = "pend";
   else st.adapter = "fail";
   if (st.listen === "ok") {
-    if (S.phones.some((p) => p.connected)) { st.phone = "ok"; st.secure = "ok"; st.sd = S.sounddeck === "connected" ? "ok" : "idle"; } // SoundDeck is optional: never "fail"
+    if (S.phones.some((p) => p.connected)) { st.phone = "ok"; st.secure = "ok"; st.sd = S.sounddeck === "connected" ? "ok" : "idle"; } // Sound Deck Studio is optional: never a failure
     else if (t && t.secureFailed) { st.phone = "ok"; st.secure = "fail"; }
     else st.phone = "pend";
   }
@@ -132,7 +129,6 @@ function popInfo(k) {
   const st = chain(), f = failure(st), s = st[k], b = bt();
   const M = { ...P[k] };
   if (k === "adapter") { M.fail = P.adapter[b.st]; if (!b.ready && wifi().ready) M.ok = P.adapter.wifi; }
-  if (k === "sd") M.fail = S.sounddeck === "disabled" ? P.sd.off : P.sd.down;
   let a = s === "fail" && f && f.k === k ? [...f.a] : [];
   if (k === "phone" && s === "pend" && screen !== "pair" && screen !== "guide") a = ["pair"];
   if ((k === "adapter" || k === "listen") && s !== "idle" && screen !== "bt") a.push("details");
@@ -148,7 +144,7 @@ const chainCard = () => {
     h += `<button class="cn ${st[k]}" role="listitem" data-pop="${k}" aria-label="${T.chain.steps[k === "adapter" && onWifi ? "wifi" : k]}: ${T.chain.state[st[k]]}">${ic(i)}${st[k] === "ok" ? `<span class="badge st-ok">${ic("check")}</span>` : st[k] === "fail" ? `<span class="badge st-err">${ic("warning")}</span>` : ""}</button>`;
   });
   h += "</div>";
-  if (f) h += `<div class="failline">${ic("warning", "s20 st-err")}<span>${esc(f.r)}</span>${f.a[0] ? btn(`data-act="${f.a[0]}"`, ACT[f.a[0]], T.act[f.a[0]], "sm") : ""}</div>`;
+  if (f) h += `<div class="failline">${ic("warning", "s20 st-err")}<span>${esc(f.r)}</span>${f.a[0] ? `<button class="pact acc" data-act="${f.a[0]}">${ic(ACT[f.a[0]])}${T.act[f.a[0]]}</button>` : ""}</div>`;
   return h;
 };
 // Links: one row per transport (state word + detail), then a firewall notice with its fix when Windows blocks Wi-Fi.
@@ -158,7 +154,7 @@ const linkRows = () => {
   const row = (icon, name, word, c, d, mono) => `<div class="row">${ic(icon)}<b>${name}${d ? `<small class="dim ${mono ? "mono" : ""}">${esc(d)}</small>` : ""}</b><span class="${col(c)}">${esc(word)}</span></div>`;
   let h = `<div class="rows" aria-label="${T.links.aria}">${row(b.ready ? "bluetooth" : "bluetooth-off", T.links.bt, T.links.btState[b.st] || T.links.btState.error, b.c, b.ready ? b.d : "", true)}${row(w.ready ? "wifi" : "wifi-off", T.links.wifi, w.t, w.c, w.d, w.ready)}</div>`;
   const fa = w.ready && FW_ACT[S.firewall];
-  if (fa) h += `<div class="failline" title="${esc(T.firewall.long[S.firewall])}">${ic("warning", "s20 st-err")}<span>${esc(fwMsg || T.firewall[S.firewall])}</span>${btn(`data-act="${fa}" aria-label="${esc(T.firewall.long[S.firewall])}"`, ACT[fa], T.act[fa], "sm")}</div>`;
+  if (fa) h += `<div class="failline" title="${esc(T.firewall.long[S.firewall])}">${ic("warning", "s20 st-err")}<span>${esc(fwMsg || T.firewall[S.firewall])}</span><button class="pact acc" data-act="${fa}" aria-label="${esc(T.firewall.long[S.firewall])}">${ic(ACT[fa])}${T.act[fa]}</button></div>`;
   return h;
 };
 let fwMsg = "";
@@ -196,21 +192,21 @@ let guide = { step: 1, pressBase: 0 };
 const guideDone = (i) => i < guide.step || (i === guide.step && [0, false, S.sounddeck === "connected", pair.st === "success", S.presses > guide.pressBase][i]);
 let apkQr = ""; // svg of the releases-page QR (Rust: app_qr), fetched on first guide open
 const CHECK = (cls = "") => `<svg viewBox="0 0 24 24" class="draw ${cls}" aria-hidden="true"><path pathLength="1" d="M5 12.5l4.5 4.5L19 7.5"/></svg>`;
-const qr = (svg, exp, cls = "") => `<div class="${exp ? "" : "breath"} qrframe"><div class="qr ${cls} ${exp ? "stale" : ""}">${svg || ""}${exp ? `<button class="btn" data-newcode>${ic("refresh", "s20")}<span>${T.pair.newCode}</span></button>` : ""}</div></div>`;
+const qr = (svg, exp, cls = "") => `<div class="${exp ? "" : "breath"} qrframe"><div class="qr ${cls} ${exp ? "stale" : ""}">${svg || ""}${exp ? `<button class="ibtn acc" data-newcode aria-label="${T.pair.newCode}" title="${T.pair.newCode}">${ic("refresh", "s32")}</button>` : ""}</div></div>`;
 
 // ---- screens: arrays of [regionKey, html] (fixed keys per screen so regions patch independently) ----
 const SCREENS = {
   welcome: () => [
-    ["main", `<div class="center welcome">${MARK("mark")}<h1 class="carve">${T.welcome.title}</h1><div class="nodes"><div class="node" style="--n:0">${ic("soundboard")}${S.sounddeck === "connected" ? `<span class="badge st-ok">${ic("check")}</span>` : ""}</div><div class="wire" style="--n:0"></div><div class="node" style="--n:1">${ic("desktop")}</div><div class="wire" style="--n:1"></div><div class="node" style="--n:2">${ic("phone")}</div></div></div>`],
-    ["dock", `<div class="dock col">${btn('data-go="guide"', "play", T.welcome.start, "lg")}<button class="skip" data-go="home">${T.nav.skip}</button></div>`],
+    ["main", `<div class="center welcome"><img src="kon-mark.svg" width="112" height="112" alt="${T.app}"><h1>${T.welcome.title}</h1><div class="nodes"><div class="node" style="--n:0">${ic("soundboard")}${S.sounddeck === "connected" ? `<span class="badge st-ok">${ic("check")}</span>` : ""}</div><div class="wire" style="--n:0"></div><div class="node" style="--n:1">${ic("desktop")}</div><div class="wire" style="--n:1"></div><div class="node" style="--n:2">${ic("phone")}</div></div></div>`],
+    ["dock", `<div class="dock col"><button class="ibtn acc fab" data-go="guide" aria-label="${T.welcome.start}" title="${T.welcome.start}">${ic("play", "s32")}</button><button class="skip" data-go="home">${T.nav.skip}</button></div>`],
   ],
   home: () => {
     const b = bt();
     return [
-      ["bar", bar(`<span class="brand">${MARK("logo")}<span class="carve wm">${T.app}</span></span>`, `<button class="ibtn" data-pop="usb" style="opacity:.5" aria-label="${T.nav.usbSoon}">${ic("usb")}</button><button class="ibtn" data-go="settings" aria-label="${T.nav.settings}">${ic("settings")}</button>`)],
+      ["bar", bar(`<img class="logo" src="${MARK_SMALL}" alt="${T.app}">`, `<button class="ibtn" data-pop="usb" style="opacity:.5" aria-label="${T.nav.usbSoon}">${ic("usb")}</button><button class="ibtn" data-go="settings" aria-label="${T.nav.settings}">${ic("settings")}</button>`)],
       ["banner", banner()],
       ["scroll", `<div class="scroll">${sdTile()}${chainCard()}${linkRows()}${S.phones.length ? `<div class="phones" aria-label="${T.home.phones}">${phoneRows()}</div>` : `<div class="empty"><button class="ghost" data-go="pair" aria-label="${T.home.pair}">${ic("phone", "s32")}</button></div>`}</div>`],
-      ["dock", `<div class="dock">${btn('data-go="pair"', "pair", T.home.pair, "lg")}${b.ready ? "" : `<span class="badge dock-badge ${col(b.c)}">${ic("warning")}</span>`}</div>`],
+      ["dock", `<div class="dock"><button class="ibtn acc fab" data-go="pair" aria-label="${T.home.pair}" title="${T.home.pair}">${ic("pair", "s32")}${b.ready ? "" : `<span class="badge ${col(b.c)}">${ic("warning")}</span>`}</button></div>`],
     ];
   },
   pair: () => {
@@ -218,10 +214,10 @@ const SCREENS = {
     const top = bar(`<button class="ibtn" data-go="home" aria-label="${T.nav.close}">${ic("l-x")}</button>`, `<button class="chip" data-pop="adapter" aria-label="${T.chain.steps.adapter}"><span class="${col(b.c)}" style="position:relative">${ic("bluetooth", "s20")}<i class="dot sm ${b.c === "ok" ? "" : b.c}"></i></span></button>`);
     let body;
     if (!b.ready) body = `<div class="center">${btVis(1)}<div class="t">${b.t}</div>${btDetail()}${b.st === "error" || b.st === "off" ? retry(T.bt.checkAgain) : ""}</div>`;
-    else if (pair.st === "success") body = `<div class="center"><div class="big-ok">${CHECK()}</div><div class="t arrive" style="animation-delay:calc(var(--dur-med)*2)">${esc(pair.name)}</div>${btn('data-go="home"', "check", T.nav.done)}</div>`;
+    else if (pair.st === "success") body = `<div class="center"><div class="big-ok">${CHECK()}</div><div class="t arrive" style="animation-delay:calc(var(--dur-med)*2)">${esc(pair.name)}</div><button class="ibtn acc" data-go="home" aria-label="${T.nav.done}" title="${T.nav.done}">${ic("check")}</button></div>`;
     else {
       const exp = pair.st === "expired";
-      body = `<div class="center" style="gap:0"><h1 class="carve">${exp ? T.pair.expired : T.pair.title}</h1><div class="qrwrap">${qr(pair.view && pair.view.svg, exp)}</div><div class="expiry" ${exp ? 'style="opacity:.4"' : ""}>${exp ? "" : `<i style="animation-duration:${PAIR_TTL_MS}ms"></i>`}</div></div><div style="padding-bottom:var(--space-sm)">${chainCard()}</div>`;
+      body = `<div class="center" style="gap:0"><h1>${exp ? T.pair.expired : T.pair.title}</h1><div class="qrwrap">${qr(pair.view && pair.view.svg, exp)}</div><div class="expiry" ${exp ? 'style="opacity:.4"' : ""}>${exp ? "" : `<i style="animation-duration:${PAIR_TTL_MS}ms"></i>`}</div></div><div style="padding-bottom:var(--space-sm)">${chainCard()}</div>`;
     }
     return [["bar", top], ["body", body]];
   },
@@ -241,7 +237,7 @@ const SCREENS = {
       ["bar", bar(g > 1 ? `<button class="ibtn" data-gprev aria-label="${T.nav.back}">${ic("l-back")}</button>` : '<span class="ibtn"></span>', `<button class="skip" data-go="home">${T.nav.skip}</button>`)],
       ["steps", steps],
       ["body", `<div class="gbody">${body}</div>`],
-      ["dock", `<div class="dock">${g < 4 ? btn(`data-gnext ${dis}`, "l-next", T.nav.next, "lg") : btn(`data-go="home" ${dis}`, "check", T.nav.finish, "lg")}</div>`],
+      ["dock", `<div class="dock">${g < 4 ? `<button class="ibtn acc fab" data-gnext aria-label="${T.nav.next}" title="${T.nav.next}" ${dis}>${ic("l-next", "s32")}</button>` : `<button class="ibtn acc fab" data-go="home" aria-label="${T.nav.finish}" title="${T.nav.finish}" ${dis}>${ic("check", "s32")}</button>`}</div>`],
     ];
   },
   bt: () => {
@@ -258,7 +254,7 @@ const SCREENS = {
       `<label class="row wrap"><b>${A.browser}</b><select class="field" data-lbrowser><option value="">${A.sysDefault}</option>${L.browsers.map((b) => `<option value="${esc(b.id)}" ${c.browser === b.id ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select></label>`,
       `<div class="row wrap"><b>${A.jam}</b><input class="field" data-ljam value="${esc(c.jamUrl || "")}" placeholder="${A.jamPh}" aria-label="${A.jamAria}">${btn(`data-ljamsave aria-label="${A.saveJam}"`, "check", A.save, "sm")}</div>`,
       `<p class="note">${A.jamNote}</p>`,
-      `<h2 class="carve-sm sub">${esc(A.preset(pre.name))}</h2>`,
+      `<h2 class="sub">${esc(A.preset(pre.name))}</h2>`,
       ...c.launchers.concat(c.jamUrl ? [{ id: "jam", name: A.jamName, target: { kind: "uri" } }] : []).map((l) => `<div class="row"><b>${esc(l.name)}</b><label class="toggle" title="${esc(A.preset(pre.name))}"><input type="checkbox" role="switch" data-lpre="${esc(l.id)}" aria-label="${esc(l.name)}" ${pre.launchers.includes(l.id) ? "checked" : ""}><i></i></label>${l.target.kind === "exe" ? `<button class="ibtn sm" data-ldel="${esc(l.id)}" aria-label="${esc(A.remove(l.name))}" title="${esc(A.remove(l.name))}">${ic("l-x", "s20")}</button>` : ""}</div>`),
       `<div class="row wrap"><b>${A.addTitle}</b><input class="field" data-lname placeholder="${A.name}" aria-label="${A.nameAria}" style="flex:1"><input class="field" data-lpath placeholder="${esc(A.pathPh)}" aria-label="${A.pathAria}" style="flex:2">${btn(`data-ladd aria-label="${A.addAria}"`, "plus", A.add, "sm")}</div>`,
     ].join("");
@@ -266,13 +262,13 @@ const SCREENS = {
   },
 };
 
-// Claude Code hooks row (Settings). Nothing is written until the user presses the confirm button on the stele.
+// Claude Code hooks row (Settings). Nothing is written until the user presses the confirm button in the confirm panel.
 function ccRow() {
   const c = S.claude, C = T.cc;
   if (!c || !c.listening) return `<div class="row">${ic("warning")}<b>${C.name}<small>${C.unavailable}</small></b></div>`;
   if (cc.ask) {
     const rm = cc.ask === "remove";
-    return `<div class="cc" role="group" aria-label="${C.aria}"><h2 class="carve">${rm ? C.askRemove : C.askInstall}</h2><p>${rm ? C.removeLead : C.installLead} <code>${esc(c.settingsPath)}</code>${rm ? C.removeTail : C.installTail}</p><div class="acts"><button class="skip" data-cc="cancel">${C.cancel}</button>${btn(`data-cc="${rm ? "remove" : "install"}"`, rm ? "trash" : "check", rm ? C.remove : C.install, "sm")}</div></div>`;
+    return `<div class="cc" role="group" aria-label="${C.aria}"><h2>${rm ? C.askRemove : C.askInstall}</h2><p>${rm ? C.removeLead : C.installLead} <code>${esc(c.settingsPath)}</code>${rm ? C.removeTail : C.installTail}</p><div class="acts"><button class="skip" data-cc="cancel">${C.cancel}</button>${btn(`data-cc="${rm ? "remove" : "install"}"`, rm ? "trash" : "check", rm ? C.remove : C.install, "sm")}</div></div>`;
   }
   const st = { installed: "st-ok", outdated: "st-warn" }[c.hooks] || "";
   return `<div class="row">${ic("claude")}<b>${C.name}<small class="${st}">${esc(cc.msg || C.state[c.hooks])}${c.sessions ? C.running(c.sessions) : ""}</small></b>${btn(`data-cc="${c.hooks === "installed" ? "ask-remove" : "ask-install"}"`, "", c.hooks === "installed" ? C.remove : c.hooks === "outdated" ? C.reinstall : C.install, "sm")}</div>`;
