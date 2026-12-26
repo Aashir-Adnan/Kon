@@ -62,7 +62,7 @@ private const val SPEC = "spec:width=800dp,height=360dp,dpi=420"
                 addContent = { Ic(R.drawable.ic_plus, tint = Deck.text) }) { i ->
                 androidx.compose.foundation.layout.Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
                     Ic(R.drawable.ic_desktop, tint = Deck.text, size = 22.dp)
-                    androidx.compose.material3.Text(names[i], color = Deck.text, fontSize = 11.sp, maxLines = 1)
+                    Engraved(names[i], Face.Slate, size = 11.sp)
                 }
             }
         }
@@ -87,7 +87,7 @@ private const val SPEC = "spec:width=800dp,height=360dp,dpi=420"
                     if (st.crack) androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(art.statueCrack), null, Modifier.offset(W * st.x - sw / 2, H - ph - sh).size(sw, sh))
                     androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(art.pedestal), null, Modifier.offset(left, H - ph).size(pw, ph))
                     Box(Modifier.offset(left + pw * art.Plaque.left, H - ph + ph * art.Plaque.top).size(pw * art.Plaque.width, ph * art.Plaque.height), contentAlignment = androidx.compose.ui.Alignment.Center) {
-                        androidx.compose.material3.Text(st.name, color = Color(0xFF3A2E28), fontSize = (8 * st.s).sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 3.dp))
+                        Engraved(st.name, Face.Marble, Modifier.padding(horizontal = 3.dp), size = (8 * st.s).sp)
                     }
                 }
                 val ah = H * .24f; val aw = ah * art.AvatarAspect
@@ -96,8 +96,8 @@ private const val SPEC = "spec:width=800dp,height=360dp,dpi=420"
                     androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(art.walk[((t / art.WalkFrameMs) % 4).toInt()]), "Claude", Modifier.fillMaxSize())
                 }
                 val bubble = app.companion.scenery.BubbleShape()
-                androidx.compose.material3.Text("Know thyself. Then read the stack trace.", Modifier.offset(W * .5f - 90.dp, 0.dp).width(180.dp)
-                    .background(Color(0xFFEFE6D2), bubble).padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 6.dp + bubble.tail), color = Color(0xFF3A2E28), fontSize = 11.sp, maxLines = 2)
+                Prose("Know thyself. Then read the stack trace.", Modifier.offset(W * .5f - 90.dp, 0.dp).width(180.dp)
+                    .background(Color(0xFFEFE6D2), bubble).padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 6.dp + bubble.tail), color = Color(0xFF3A2E28), size = 11.sp, maxLines = 2)
             }
         }
     }
