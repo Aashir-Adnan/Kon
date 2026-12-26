@@ -36,10 +36,12 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         app.link.start()
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) // the screen stays on while the app is in front (no setting)
+        hideSystemBars()
         setContent { CompanionTheme { Root() } }
     }
 
-    override fun onResume() { super.onResume(); hideStatusBar() } // again after the camera / installer / settings screens
+    override fun onResume() { super.onResume(); hideSystemBars() } // again after the camera / installer / settings screens
+    override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (hasFocus) hideSystemBars() } // after dialogs and permission prompts
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -162,7 +164,7 @@ class MainActivity : ComponentActivity() {
                 }
                 // On every screen, not only the deck: an update must be reachable while disconnected too.
                 update?.takeIf { !dismissed }?.let { u ->
-                    UpdateBanner(u.version, { dialog = true }, { dismissed = true }, Modifier.align(bannerAt).statusBarsPadding().navigationBarsPadding().padding(12.dp, 8.dp)) // home: bottom-right, clear of the board chips and every page's focal stage
+                    UpdateBanner(u.version, { dialog = true }, { dismissed = true }, Modifier.align(bannerAt).displayCutoutPadding().padding(12.dp, 8.dp)) // home: bottom-right, clear of the board chips and every page's focal stage
                     if (dialog) UpdateDialog(u.version, { install(u) }, { dialog = false })
                 }
                 if (flash && state is LinkState.Connected) ConnectedFlash() // overlay: the deck below is live, no input blocked

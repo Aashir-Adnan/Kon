@@ -31,7 +31,7 @@ import java.time.LocalDateTime
 import java.util.Locale
 
 /**
- * Always-on clock page: a wall clock in the living room, where the TV hangs on the Spotify page (anchor "focal"). Standalone, needs no link
+ * Always-on clock page: the study wall clock (anchor "focal"). Standalone, needs no link
  * to the desktop. Ticks only while [active] (once a second for analog, once a minute for digital); nothing runs per frame.
  * Tap flips analog/digital (remembered). Night (22:00-06:00) dims the page.
  */

@@ -47,7 +47,7 @@ fun Logo(size: androidx.compose.ui.unit.Dp, modifier: Modifier = Modifier) = Ic(
 /** Shared frame: optional gear top-right, centered hero + title/sub + icon actions. */
 @Composable
 fun StatusScreen(title: String, sub: String? = null, onSettings: (() -> Unit)? = null, hero: @Composable () -> Unit, actions: @Composable RowScope.() -> Unit) {
-    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+    Column(Modifier.fillMaxSize().displayCutoutPadding()) {
         Row(Modifier.fillMaxWidth().height(52.dp).padding(end = 8.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
             if (onSettings != null) IconBtn(R.drawable.ic_settings, stringResource(R.string.settings), onSettings, ghost = true, size = 48.dp)
         }

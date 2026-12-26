@@ -72,7 +72,7 @@ fun GuideScreen(btGranted: Boolean, camGranted: Boolean, onBt: () -> Unit, onCam
     val permsOk = btGranted && camGranted
     LaunchedEffect(permsOk, step) { if (permsOk && step == 3) { delay(900); step = 4 } }
     val done = List(5) { i -> if (i == 3) permsOk && step >= 3 || step > 3 else i < step }
-    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+    Column(Modifier.fillMaxSize().displayCutoutPadding()) {
         Row(Modifier.fillMaxWidth().height(52.dp).padding(start = Tokens.Space.lg, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Stepper(done, step, Modifier.weight(1f).padding(end = Tokens.Space.sm))
             IconBtn(R.drawable.ic_close, stringResource(R.string.skip_guide), onSkip, ghost = true, size = 48.dp)

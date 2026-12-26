@@ -32,10 +32,16 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import app.companion.R
 
-/** Immersive: the system status bar (notifications, clock, signal) stays hidden; a swipe from the top shows it briefly. */
-fun Activity.hideStatusBar() = WindowCompat.getInsetsController(window, window.decorView).run {
-    hide(WindowInsetsCompat.Type.statusBars())
-    systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+/** Immersive, full bleed: status and navigation bars hidden, content drawn behind the notch. Call on create, resume and every focus
+ *  gain (dialogs and permission prompts take focus). Android always lets an edge swipe peek the bars; transient keeps that peek an
+ *  overlay that hides itself again, and the next focus change re-applies the hide. */
+fun Activity.hideSystemBars() {
+    if (android.os.Build.VERSION.SDK_INT >= 28) window.attributes = window.attributes.apply { layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES }
+    WindowCompat.setDecorFitsSystemWindows(window, false)
+    WindowCompat.getInsetsController(window, window.decorView).run {
+        hide(WindowInsetsCompat.Type.systemBars())
+        systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+    }
 }
 
 /** Battery level 0..1 from the sticky ACTION_BATTERY_CHANGED broadcast, live while composed; null until known. */

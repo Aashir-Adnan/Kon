@@ -47,12 +47,25 @@ Pages animate some layers by name (transform/opacity only, paused off-screen and
 
 | scene | layer names |
 |---|---|
-| soundboard, league | `crowd*` bob (the digit at the end sets the phase), `beams` (soundboard: hue cycle; league: tinted by match state) |
+| soundboard | `crowd*` bob (the digit at the end sets the phase), `beams` hue cycle |
+| league | `crowd*` bob, `beams` and `glow` tinted by match state |
 | spotify, launcher, clock | `glow` tinted (cover colour / accent), `plant` sways |
 | garage | `gear` turns |
 | claude | every `add` layer takes the centre session's state colour |
 
 ## Current scenes
 
-Built by `python3 design/scenery/scenes.py` from the v0.4.1 Blender renders (club, living room, garage), read from the
-`v0.4.1` git tag; see that script for which room each page reuses.
+Every page has its own room, all in the v0.4.1 look (procedural Blender, same camera and lighting kit):
+
+| page | room |
+|---|---|
+| soundboard | club (v0.4.1) |
+| spotify | living room (v0.4.1) |
+| garage | garage (v0.4.1) |
+| clock | study: brass wall clock over a sideboard, bookshelf, floor lamp |
+| claude | desk: session board over a desk, a monitor either side |
+| launcher | arcade: neon niche between two arcade cabinets |
+| league | gaming room: big screen over a gaming desk, foam panels |
+
+`python3 design/scenery/scenes.py` builds them: the v0.4.1 rooms from that git tag, the newer rooms from
+`design/scenery/out-pages` (written by `design/scenery/render.py`, see its header; not committed).

@@ -70,7 +70,7 @@ fun LeaguePage(m: MatchState, a: MatchActions, active: Boolean) {
     val on = if (m.running) 1f else .35f
     SceneView(rememberScene("league"), fx = { l, s ->
         if (l.name.startsWith("crowd")) { val i = l.name.last() - '0'; val ms = Tokens.Motion.LoopBob + i * 80; dy = -wave(t.value, ms, i * 420f / ms) * 0.0055f * s.h * on }
-        else if (l.name == "beams") { filter = ColorFilter.tint(beam, BlendMode.Modulate); alpha = on * (1f - .3f * wave(t.value, Tokens.Motion.LoopBreathe)) }
+        else if (l.name == "beams" || l.name == "glow") { filter = ColorFilter.tint(beam, BlendMode.Modulate); alpha = on * (1f - .3f * wave(t.value, Tokens.Motion.LoopBreathe)) }
     }) { sc ->
         with(sc) { Box(Modifier.anchor("focal"), Alignment.Center) {
             if (m.supported && !m.running) IdleScreen(R.drawable.ic_desktop, stringResource(R.string.lg_closed_t), stringResource(R.string.lg_closed_s), active) else Centre(m, v, a)

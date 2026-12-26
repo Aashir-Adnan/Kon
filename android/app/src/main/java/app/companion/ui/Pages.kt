@@ -72,7 +72,7 @@ fun LivingPage(m: MediaState, a: MediaActions, active: Boolean) {
     }
 }
 
-/** The living room's ambient motion, shared by every page in that room: backlight tint/brightness, the plant sways. */
+/** The living room's ambient motion, reused by the clock and launcher rooms: backlight tint/brightness, the plant sways. */
 fun LayerFx.livingFx(l: Layer, s: SceneScope, t: Long, glow: Color, glowOn: Float) {
     when (l.name) {
         "glow" -> { filter = ColorFilter.tint(glow, BlendMode.Modulate); alpha = glowOn }
@@ -143,7 +143,7 @@ private fun SoundbarVolume(value: Float, onChange: (Float) -> Unit, modifier: Mo
 @Composable
 fun GaragePage(g: GarageState, a: GarageActions, active: Boolean, pages: List<HomePage> = HomePages) = Box(Modifier.fillMaxSize()) {
     GarageScene(g, a, active, pages)
-    Btn(stringResource(R.string.credits), a.credits, Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(10.dp), size = 11.sp)
+    Btn(stringResource(R.string.credits), a.credits, Modifier.align(Alignment.BottomStart).displayCutoutPadding().padding(10.dp), size = 11.sp)
 }
 
 @Composable

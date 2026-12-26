@@ -2,15 +2,14 @@
 
 Writes android/app/src/main/assets/scenes/<id>/scene.txt + its layer images (format: docs/scenes.md). The source layers are the
 landscape Blender renders released in v0.4.1 (club, living room, garage), read straight from that git tag, so nothing is
-re-rendered. Pages that did not exist in v0.4.1 reuse those rooms:
-  soundboard = club, spotify = living room, garage = garage (as released)
-  league     = club (the page tints the beams per match state)
-  launcher   = living room (the TV shows the app tiles)
-  clock      = living room without the TV and soundbar (a wall clock hangs where the TV was)
-  claude     = garage, zoomed on the desk (the mascot walks the desk top, sessions hang on the wall)
+re-rendered: soundboard = club, spotify = living room, garage = garage (as released).
+Pages that did not exist in v0.4.1 get their own rooms, built in the same style by render.py into design/scenery/out-pages
+(python3 scenes.py packs them when that folder exists, else leaves their scene folders as they are):
+  clock    = study (wall clock over a sideboard)      claude = desk (session board over a desk, monitors either side)
+  launcher = arcade (neon niche between two cabinets) league = gaming room (big screen over a gaming desk)
 Replacing a scene later needs no code: drop a new folder with its own scene.txt (see docs/scenes.md).
 """
-import io, os, re, subprocess
+import io, json, os, re, subprocess
 from PIL import Image
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../..")
@@ -60,38 +59,37 @@ def plain(name, keep=None):
     return [(n, img(r), rect, add) for n, r, rect, add in layers if keep is None or n in keep], anchors
 
 
-def zoom(name, box):
-    """The room seen through [box] (l, t, r, b fractions of the frame, same 2:1 aspect): every layer is cut to what shows and re-placed."""
-    layers, anchors = room(name)
-    bl, bt, br, bb = box
+PAGES = os.path.join(ROOT, "design/scenery/out-pages")
+
+
+def rendered(name):
+    """Layers of a page room render.py wrote (full-frame webps), each cut to its visible box; and its anchors."""
+    meta = json.load(open(os.path.join(PAGES, "anchors.json")))[name]["landscape"]
     out = []
-    for n, r, rect, add in layers:
-        l, t, rr, b = max(rect[0], bl), max(rect[1], bt), min(rect[2], br), min(rect[3], bb)
-        if l >= rr or t >= b: continue
-        im = Image.open(io.BytesIO(img(r)))
-        sx, sy = im.width / (rect[2] - rect[0]), im.height / (rect[3] - rect[1])
-        im = im.crop((round((l - rect[0]) * sx), round((t - rect[1]) * sy), round((rr - rect[0]) * sx), round((b - rect[1]) * sy)))
-        buf = io.BytesIO(); im.save(buf, "WEBP", quality=90, method=6)
-        out.append((n, buf.getvalue(), [(l - bl) / (br - bl), (t - bt) / (bb - bt), (rr - bl) / (br - bl), (b - bt) / (bb - bt)], add))
-    return out
+    for n in meta["layers"]:
+        add = n in meta["additive"]
+        im = Image.open(os.path.join(PAGES, f"scn_{name}_l_{n}.webp"))
+        bb = (im.convert("L").point(lambda v: 255 if v > 3 else 0) if add else im.getchannel("A")).getbbox() if n != "bg" else (0, 0, im.width, im.height)
+        im = im.crop(bb)
+        buf = io.BytesIO(); im.save(buf, "WEBP", quality=82, method=6)
+        out.append((n, buf.getvalue(), [bb[0] / W, bb[1] / H, bb[2] / W, bb[3] / H], add))
+    return out, meta["anchors"]
 
 
 if __name__ == "__main__":
     club, club_a = plain("club")
     write("soundboard", club, club_a, "Soundboard: the club (v0.4.1). Pads sit on anchor pads.")
-    write("league", club, {"focal": club_a["pads"]}, "League: the club (v0.4.1); the ready check sits on the DJ desk screen (focal).")
     living, living_a = plain("living")
     write("spotify", living, living_a, "Spotify: the living room (v0.4.1). TV = anchor screen, soundbar = anchor volume.")
-    write("launcher", living, {"focal": living_a["screen"]}, "Launcher: the living room (v0.4.1); app tiles on the TV (focal).")
-    wall, _ = plain("living", keep={"bg", "glow", "plant"})
-    s = living_a["screen"]; cx, cy = (s[0] + s[2]) / 2, (s[1] + s[3]) / 2; half = .23  # square face, frame-height fraction
-    write("clock", wall, {"focal": [cx - half * H / W, cy - half, cx + half * H / W, cy + half]},
-          "Clock: the living room wall without the TV (v0.4.1 layers); the clock face hangs on focal.")
     garage, garage_a = plain("garage")
     garage_a.pop("keep", None); garage_a.pop("gear", None)
     garage_a["board"] = [0.620, 0.270, 0.940, 0.740]  # the dark wall right of the pegboard (inside the 16:9 crop): the page board
     garage_a["plate"], garage_a["check"] = [0.500, 0.120, 0.625, 0.231], [0.625, 0.120, 0.673, 0.231]  # version + check share the white plate
     write("garage", garage, garage_a, "Garage (settings): the garage (v0.4.1). Page board on the right wall, settings on the bench objects.")
-    box = (700 / W, 200 / H, 1800 / W, 750 / H)  # the desk corner: lamp, box, wall
-    write("claude", zoom("garage", box), {"focal": [0.03, 0.04, 0.97, 0.915]},
-          "Claude: the garage desk, zoomed (v0.4.1 layers). focal's bottom edge is the desk top the mascot walks on.")
+    if os.path.isdir(PAGES):
+        notes = {"clock": ("study", "Clock: the study; the clock face is anchor focal."),
+                 "claude": ("desk", "Claude: the desk; session cards on the board, focal's bottom edge is the desk top the mascot walks on."),
+                 "launcher": ("arcade", "Launcher: the arcade; app tiles slide in the neon niche (focal)."),
+                 "league": ("gaming", "League: the gaming room; the ready check sits on the big screen (focal).")}
+        for sid, (room_, note) in notes.items():
+            write(sid, *rendered(room_), note)

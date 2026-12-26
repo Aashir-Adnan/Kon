@@ -59,7 +59,7 @@ fun launchIcon(key: String): Int = when (key) {
 }
 
 /**
- * The launch page: app tiles on the living room TV. Tap the centred tile to launch it, tap a neighbour to bring it to the
+ * The launch page: app tiles in the arcade niche. Tap the centred tile to launch it, tap a neighbour to bring it to the
  * centre, the ghost tile at the end adds one. Hold the round trash button to remove. Taps send an id from the PC's catalog, nothing else.
  */
 @Composable

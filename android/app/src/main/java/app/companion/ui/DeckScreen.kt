@@ -65,8 +65,8 @@ fun ClubPage(st: DeckState, a: DeckActions, active: Boolean) {
                 else IdleScreen(R.drawable.ic_soundboard, stringResource(R.string.idle_deck_t), stringResource(if (st.status == "disabled") R.string.idle_deck_off else R.string.idle_deck_down), active)
             }
         }
-        Box(Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(start = Tokens.Space.md, bottom = 4.dp)) { DeckStatusLine(st.status) }
-        if (st.boards.size > 1) BoardChips(st, a, Modifier.align(Alignment.TopStart).statusBarsPadding().padding(top = 6.dp))
+        Box(Modifier.align(Alignment.BottomStart).displayCutoutPadding().padding(start = Tokens.Space.md, bottom = 4.dp)) { DeckStatusLine(st.status) }
+        if (st.boards.size > 1) BoardChips(st, a, Modifier.align(Alignment.TopStart).displayCutoutPadding().padding(top = 6.dp))
     }
 }
 

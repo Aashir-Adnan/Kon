@@ -92,8 +92,8 @@ private fun ScanScreen(onFound: (Pairing) -> Unit, onBadCode: () -> Unit, onCanc
             if (found == null) { val p = Pairing.parse(t); if (p != null) found = p else { bad = true; onBadCode() } }
         }
         Viewfinder(ok = found != null, bad = bad)
-        IconBtn(R.drawable.ic_close, stringResource(R.string.close), onCancel, Modifier.align(Alignment.TopStart).statusBarsPadding().padding(8.dp), ghost = true, size = 48.dp, tint = Color.White)
-        Plaque(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 16.dp)) { Label(stringResource(R.string.scan_hint), size = 13.sp) }
+        IconBtn(R.drawable.ic_close, stringResource(R.string.close), onCancel, Modifier.align(Alignment.TopStart).displayCutoutPadding().padding(8.dp), ghost = true, size = 48.dp, tint = Color.White)
+        Plaque(Modifier.align(Alignment.BottomCenter).displayCutoutPadding().padding(bottom = 16.dp)) { Label(stringResource(R.string.scan_hint), size = 13.sp) }
     }
 }
 

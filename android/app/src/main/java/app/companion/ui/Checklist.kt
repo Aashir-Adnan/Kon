@@ -66,7 +66,7 @@ fun Explain(text: String, fixIcon: Int? = null, fixDesc: String = "", onFix: () 
 
 @Composable
 fun ChecklistScreen(pc: String, rows: List<StageRow>, onFix: (Fix) -> Unit, onSettings: () -> Unit, wifiNote: String? = null) {
-    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+    Column(Modifier.fillMaxSize().displayCutoutPadding()) {
         Row(Modifier.fillMaxWidth().height(52.dp).padding(start = Tokens.Space.lg, end = 8.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Tokens.Space.md)) {
                 Label(pc, size = 18.sp)

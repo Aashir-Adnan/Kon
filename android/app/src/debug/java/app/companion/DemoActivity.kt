@@ -33,9 +33,10 @@ import androidx.compose.ui.semantics.testTagsAsResourceId
  */
 @OptIn(ExperimentalComposeUiApi::class)
 class DemoActivity : ComponentActivity() {
+    override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (hasFocus) hideSystemBars() }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        hideStatusBar()
+        hideSystemBars()
         // Real connected path without the QR: `--es pair '<pairing json with "tcp":"127.0.0.1:41800">'` (adb reverse tcp:41800 tcp:41800).
         intent.getStringExtra("pair")?.let { j ->
             Pairing.parse(j)?.let { (application as App).store.run { save(it); onboarded = true } }

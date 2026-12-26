@@ -3,3 +3,4 @@ node_modules/
 target/
 build/
 .gradle/
+/design/scenery/out-pages/

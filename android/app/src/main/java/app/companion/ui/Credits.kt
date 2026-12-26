@@ -17,7 +17,7 @@ import app.companion.R
 /** Credits (reached from the Settings page): the art sources. */
 @Composable
 fun CreditsScreen(onClose: () -> Unit) {
-    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(12.dp).verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxSize().displayCutoutPadding().padding(12.dp).verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconBtn(R.drawable.ic_arrow_right, stringResource(R.string.back), onClose, Modifier.graphicsLayer { scaleX = -1f }, ghost = true, size = 48.dp)
             Label(stringResource(R.string.credits), size = 22.sp)
