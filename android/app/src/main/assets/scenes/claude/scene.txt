@@ -1,0 +1,7 @@
+# Claude: the garage desk, zoomed (v0.4.1 layers). focal's bottom edge is the desk top the mascot walks on.
+size 1800 900
+layer bg bg.webp 0.0000 0.0000 1.0000 1.0000
+layer beam beam.webp 0.0000 0.0000 0.5291 1.0000 add
+layer bench bench.webp 0.0000 0.0927 1.0000 1.0000
+layer lampon lampon.webp 0.2982 0.5200 0.5327 0.9345 add
+anchor focal 0.0300 0.0400 0.9700 0.9150

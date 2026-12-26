@@ -1,0 +1,6 @@
+# Clock: the living room wall without the TV (v0.4.1 layers); the clock face hangs on focal.
+size 1800 900
+layer bg bg.webp 0.0000 0.0000 1.0000 1.0000
+layer glow glow.webp 0.1500 0.0000 0.8500 1.0000 add
+layer plant plant.webp 0.0000 0.2144 0.1761 1.0000
+anchor focal 0.3850 0.1137 0.6150 0.5736

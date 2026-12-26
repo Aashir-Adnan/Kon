@@ -1,0 +1,12 @@
+# League: the club (v0.4.1); the ready check sits on the DJ desk screen (focal).
+size 1800 900
+layer bg bg.webp 0.0000 0.0000 1.0000 1.0000
+layer beams beams.webp 0.0456 0.0000 0.9611 0.9156 add
+layer crowd_back_0 crowd_back_0.webp 0.0628 0.2367 0.9928 0.4700
+layer crowd_back_1 crowd_back_1.webp 0.0000 0.2389 1.0000 0.4667
+layer crowd_back_2 crowd_back_2.webp 0.0000 0.2433 0.9472 0.4744
+layer crowd_front_0 crowd_front_0.webp 0.0333 0.3000 0.8867 0.5867
+layer crowd_front_1 crowd_front_1.webp 0.1006 0.2922 0.9817 0.5967
+layer crowd_front_2 crowd_front_2.webp 0.0000 0.2600 1.0000 0.5889
+layer desk desk.webp 0.0000 0.3389 1.0000 1.0000
+anchor focal 0.1996 0.3686 0.8004 0.8012
