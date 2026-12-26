@@ -38,16 +38,6 @@ while read -r name hash; do [ -n "$name" ] && ./shoot-live.sh "greek/$name" "$ha
 34-guide-4-tap gstep=4
 35-guide-4-works gstep=4&press=1
 36-settings go=settings
-38-wifi-home via=wifi
-39-wifi-phone-on-bluetooth via=bluetooth
-40-wifi-not-advertised wifi=noadv&via=bluetooth
-41-wifi-no-network wifi=no-adapter&via=bluetooth
-42-wifi-firewall-no-rule fw=no-rule&via=bluetooth
-43-wifi-firewall-blocked fw=blocked&via=bluetooth
-44-wifi-public-network fw=public-network&via=bluetooth
-45-wifi-only-bt-off bt=off&via=wifi
-46-pop-adapter-on-wifi bt=off&pop=adapter
-47-wifi-off-no-phone wifi=off&phones=0
 37-settings-mock go=settings&mock=1
 38-settings-claude-not-connected go=settings&cc=not-installed
 39-settings-claude-outdated go=settings&cc=outdated&ccs=2
@@ -57,4 +47,14 @@ while read -r name hash; do [ -n "$name" ] && ./shoot-live.sh "greek/$name" "$ha
 43-launcher go=settings&go2=launch
 44-launcher-jam go=settings&go2=launch&jam=1
 45-launcher-add-program go=settings&go2=launch&jam=1&scroll=1
+46-wifi-home via=wifi
+47-wifi-phone-on-bluetooth via=bluetooth
+48-wifi-not-advertised wifi=noadv&via=bluetooth
+49-wifi-no-network wifi=no-adapter&via=bluetooth
+50-wifi-firewall-no-rule fw=no-rule&via=bluetooth
+51-wifi-firewall-blocked fw=blocked&via=bluetooth
+52-wifi-public-network fw=public-network&via=bluetooth
+53-wifi-only-bt-off bt=off&via=wifi
+54-pop-adapter-on-wifi bt=off&pop=adapter
+55-wifi-off-no-phone wifi=off&phones=0
 S
