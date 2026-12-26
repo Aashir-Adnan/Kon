@@ -160,8 +160,6 @@
     <string name="launch_asking">Asking the PC…</string>
     <string name="launch_add">Add</string>
     <string name="launch_remove">Remove %1$s</string>
-    <string name="launch_earlier">Move earlier</string>
-    <string name="launch_later">Move later</string>
     <!-- league page -->
     <string name="lg_update_t">Update Kön on your PC</string>
     <string name="lg_update_s">This PC app is too old</string>
