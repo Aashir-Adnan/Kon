@@ -17,6 +17,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -33,6 +35,7 @@ import androidx.compose.ui.semantics.testTagsAsResourceId
 class DemoActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        hideStatusBar()
         // Real connected path without the QR: `--es pair '<pairing json with "tcp":"127.0.0.1:41800">'` (adb reverse tcp:41800 tcp:41800).
         intent.getStringExtra("pair")?.let { j ->
             Pairing.parse(j)?.let { (application as App).store.run { save(it); onboarded = true } }
@@ -65,7 +68,10 @@ class DemoActivity : ComponentActivity() {
                 g, GarageActions(guide = { hit("garage") }, setPage = { id, on -> off = if (on) off - id else off + id }), claude = claude,
                 launch = launch, launchActions = LaunchActions(run = { hit("launch") }), match = matchDemo, matchActions = MatchActions(accept = { hit("league") }))
             val tagged = remember { HomePages.map { p -> HomePage(p.id, p.title, p.icon, p.required) { h, a -> Box(Modifier.fillMaxSize().testTag(p.id)) { p.content(h, a) } } } }
-            CompanionTheme { Surface(Modifier.semantics { testTagsAsResourceId = true }, color = Deck.bg) { HomeScreen(host, enabledPages(tagged, off), intent.getIntExtra("page", 0)) } }
+            CompanionTheme { Surface(Modifier.semantics { testTagsAsResourceId = true }, color = Deck.bg) { Box(Modifier.fillMaxSize()) {
+                HomeScreen(host, enabledPages(tagged, off), intent.getIntExtra("page", 0))
+                BatteryChip(Modifier.align(androidx.compose.ui.Alignment.TopEnd).padding(10.dp))
+            } } }
         }
     }
 }

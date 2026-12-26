@@ -39,6 +39,8 @@ class MainActivity : ComponentActivity() {
         setContent { CompanionTheme { Root() } }
     }
 
+    override fun onResume() { super.onResume(); hideStatusBar() } // again after the camera / installer / settings screens
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         // Prefer USB as soon as the accessory is attached.
@@ -164,6 +166,7 @@ class MainActivity : ComponentActivity() {
                     if (dialog) UpdateDialog(u.version, { install(u) }, { dialog = false })
                 }
                 if (flash && state is LinkState.Connected) ConnectedFlash() // overlay: the deck below is live, no input blocked
+                BatteryChip(Modifier.align(Alignment.TopEnd).padding(10.dp)) // the status bar is hidden; this is the only battery readout
             }
         }
     }
