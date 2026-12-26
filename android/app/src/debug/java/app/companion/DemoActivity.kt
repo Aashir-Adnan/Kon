@@ -34,15 +34,16 @@ class DemoActivity : ComponentActivity() {
         val names = listOf("Airhorn", "Applause", "Rimshot", "Trombone", "Boom", "Dramatic", "Crickets", "Bruh", "Ding", "Laugh", "Drumroll", "Tada")
         val sounds = names.map { Sound(it, it, "", false) }
         val t = System.currentTimeMillis()
-        val deck = DeckState(boards = listOf(Board("a", "Stream", "#F2735B", sounds), Board("b", "Memes", "#9B7BF0", sounds.take(3))), activeBoardId = "a",
+        val idle = intent.getStringExtra("idle")?.split(",").orEmpty().toSet() // --es idle deckdown,deckoff,media,hooks,claude,launch (league: --es match closed)
+        val deck = DeckState(status = if ("deckdown" in idle) "not-running" else if ("deckoff" in idle) "disabled" else "connected", boards = listOf(Board("a", "Stream", "#F2735B", sounds), Board("b", "Memes", "#9B7BF0", sounds.take(3))), activeBoardId = "a",
             voices = sounds.take(4).mapIndexed { i, s -> Voice(s.id, t, 4000L + i * 700, i % 2 == 0) })
         val cover = Bitmap.createBitmap(160, 160, Bitmap.Config.ARGB_8888).apply { // pink-to-violet stand-in cover
             for (y in 0 until 160) for (x in 0 until 160) setPixel(x, y, android.graphics.Color.rgb(232 - x / 3, 106 + y / 4, 168 + x / 4)) }
         val px = IntArray(160 * 160).also { cover.getPixels(it, 0, 160, 0, 0, 160, 160) }
-        val media = MediaState(available = true, playing = true, title = "Neon Tides", artist = "Aria Vale", volume = .62f, cover = cover, glow = dominantColor(px))
+        val media = MediaState(available = "media" !in idle, playing = true, title = "Neon Tides", artist = "Aria Vale", volume = .62f, cover = cover, glow = dominantColor(px))
         val now = System.currentTimeMillis()
         val claude = ClaudeState(sessions = listOf(ClaudeSession("1", "Companion-App", ClaudeKind.Working, "Edit", now - 71_000), ClaudeSession("2", "sound-deck-studio", ClaudeKind.Waiting, null, now - 24_000),
-            ClaudeSession("3", "website", ClaudeKind.Finished, null, now - 300_000)).let { if (intent.getBooleanExtra("noclaude", false)) emptyList() else it })
+            ClaudeSession("3", "website", ClaudeKind.Finished, null, now - 300_000)).let { if (intent.getBooleanExtra("noclaude", false) || "hooks" in idle || "claude" in idle) emptyList() else it }, hooks = if ("hooks" in idle) "not-installed" else "installed")
         val matchDemo = when (intent.getStringExtra("match")) { // --es match closed|queue|found|accepted|game
             "closed" -> MatchState(); "queue" -> MatchState(running = true, phase = "Matchmaking"); "game" -> MatchState(running = true, phase = "InProgress")
             "accepted" -> MatchState(running = true, phase = "ReadyCheck", timer = 6, response = "Accepted")
@@ -51,7 +52,7 @@ class DemoActivity : ComponentActivity() {
         setContent {
             var off by remember { mutableStateOf(setOf<String>()) }
             val g = GarageState("Aashir-PC", "Bluetooth", BuildConfig.VERSION_NAME, disabled = off)
-            val launch = app.companion.launch.LaunchState(launchers = listOf(app.companion.launch.LaunchItem("discord", "Discord", "discord"), app.companion.launch.LaunchItem("browser", "Browser", "browser"), app.companion.launch.LaunchItem("spotify", "Spotify", "spotify")))
+            val launch = app.companion.launch.LaunchState(launchers = if ("launch" in idle) emptyList() else listOf(app.companion.launch.LaunchItem("discord", "Discord", "discord"), app.companion.launch.LaunchItem("browser", "Browser", "browser"), app.companion.launch.LaunchItem("spotify", "Spotify", "spotify")))
             val host = PageHost(deck, DeckActions(), media, MediaActions(), g, GarageActions(setPage = { id, on -> off = if (on) off - id else off + id }), claude = claude, launch = launch, match = matchDemo, matchActions = MatchActions())
             CompanionTheme { Surface(color = Deck.bg) { HomeScreen(host, enabledPages(HomePages, off), intent.getIntExtra("page", 0)) } }
         }

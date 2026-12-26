@@ -28,7 +28,24 @@
 
     <!-- spotify -->
     <string name="media_needs_windows">Needs a Windows PC</string>
-    <string name="media_nothing">Nothing playing</string>
+    <string name="idle_media_t">Nothing is playing</string>
+    <string name="idle_media_s">Play something on your PC</string>
+    <!-- idle screens: what a page says in place of its content while its feature is inactive -->
+    <string name="idle_deck_t">Studio is resting</string>
+    <string name="idle_deck_down">Open Sound Deck Studio on your PC</string>
+    <string name="idle_deck_off">Turn on External control in its settings</string>
+    <string name="deck_status_on">Sound Deck Studio: connected</string>
+    <string name="deck_status_off">Sound Deck Studio: External control is off</string>
+    <string name="deck_status_down">Sound Deck Studio: not running</string>
+    <string name="idle_hooks_t">Hooks not installed</string>
+    <string name="idle_hooks_s">Let Claude Code report to Kön</string>
+    <string name="idle_hooks_asked">Confirm on your PC</string>
+    <string name="idle_hooks_btn">Install hooks</string>
+    <string name="idle_claude_t">No sessions</string>
+    <string name="idle_claude_s">Start Claude Code on your PC</string>
+    <string name="idle_launch_t">No gateways yet</string>
+    <string name="idle_launch_s">Add gateways on your PC</string>
+    <string name="idle_launch_btn">Add here</string>
     <string name="media_previous">Previous</string>
     <string name="media_play">Play</string>
     <string name="media_pause">Pause</string>
@@ -84,7 +101,6 @@
     <string name="stage_wifi">Wi-Fi</string>
     <string name="stage_computer">Computer</string>
     <string name="stage_secure_link">Secure link</string>
-    <string name="stage_sounddeck">SoundDeck</string>
     <string name="fix_turn_on">Turn on</string>
     <string name="fix_grant">Grant</string>
     <string name="fix_retry">Retry</string>
@@ -97,7 +113,6 @@
     <string name="ok_permission">Kön may find nearby devices.</string>
     <string name="ok_computer">Found %1$s.</string>
     <string name="ok_secure_link">Secure link established.</string>
-    <string name="ok_sounddeck">SoundDeck is ready.</string>
     <string name="now_bluetooth">Checking Bluetooth…</string>
     <string name="now_permission">Checking permission…</string>
     <string name="now_computer">Looking for %1$s…</string>
@@ -107,15 +122,12 @@
     <string name="bad_not_on_wifi">Your phone isn\'t on Wi-Fi. Join the same network as %1$s, or stay in Bluetooth range.</string>
     <string name="bad_wifi_not_found">%1$s isn\'t visible on this Wi-Fi. Is Kön open on it, and are both on the same network?</string>
     <string name="bad_firewall">%1$s\'s firewall blocks Kön on this network. Open Kön on the PC and allow it there.</string>
-    <string name="now_sounddeck">Waiting for SoundDeck…</string>
     <string name="waiting_above">Waiting for the steps above.</string>
     <string name="bad_bluetooth">Bluetooth is off, so your phone can\'t reach the PC.</string>
     <string name="bad_permission">Kön isn\'t allowed to use nearby devices. Allow it to connect.</string>
     <string name="bad_computer">%1$s isn\'t answering. Is Kön open on it and in range?</string>
     <string name="bad_pair_again">The saved pairing no longer matches this PC. Pair again.</string>
     <string name="bad_handshake">The secure handshake with %1$s failed. Try again.</string>
-    <string name="bad_external">External control is off. Turn it on in SoundDeck › Settings.</string>
-    <string name="bad_sounddeck">SoundDeck isn\'t running on your PC. Start it and this continues by itself.</string>
 
     <!-- dev transport (long-press the logo) -->
     <string name="dev_title">TCP dev transport</string>
@@ -153,7 +165,6 @@
     <string name="launch_pc_off">PC not connected</string>
     <string name="launch_wait">One moment…</string>
     <string name="launch_didnt_work">That didn\'t work</string>
-    <string name="launch_empty">Add an app or a link</string>
     <string name="launch_add_title">Add a gateway</string>
     <string name="launch_link_hint">https:// link or Spotify Jam invite</string>
     <string name="launch_link_add">Add link</string>
@@ -165,7 +176,7 @@
     <!-- league page -->
     <string name="lg_update_t">Update Kön on your PC</string>
     <string name="lg_update_s">This PC app is too old</string>
-    <string name="lg_closed_t">League isn\'t running</string>
+    <string name="lg_closed_t">Client is sleeping</string>
     <string name="lg_closed_s">Open League on your PC</string>
     <string name="lg_accepted_t">Accepted</string>
     <string name="lg_accepted_s">Waiting for the others</string>

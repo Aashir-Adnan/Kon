@@ -178,8 +178,18 @@ async fn claude_hooks_reach_the_phone_and_install_edits_only_our_entries() {
     let mut seen = vec![];
     let first = until(&mut s, &mut seen, |m| m["module"] == "claude").await;
     assert_eq!(first["sessions"], json!([]), "honest empty state");
+    assert_eq!(first["hooks"], "not-installed");
+
+    // the phone can only ask: nothing is written until the user confirms on the PC
+    s.send(wrap("claude", json!({"type":"install-hooks"}))).await;
+    for _ in 0..50 { if app.state().claude.install_requested { break } tokio::time::sleep(Duration::from_millis(50)).await; }
+    assert!(app.state().claude.install_requested);
+    assert_eq!(app.state().claude.hooks, claude::hooks::Status::NotInstalled);
+    app.claude_dismiss();
+    assert!(!app.state().claude.install_requested);
 
     app.claude_install().unwrap();
+    until(&mut s, &mut seen, |m| m["module"] == "claude" && m["hooks"] == "installed").await;
     assert_eq!(app.state().claude.hooks, claude::hooks::Status::Installed);
     // post an event exactly as the installed hook would: url + header come from the written settings file
     let doc: Value = serde_json::from_str(&std::fs::read_to_string(&settings).unwrap()).unwrap();

@@ -45,6 +45,10 @@ import app.companion.ui.theme.Tokens
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 
+class ClaudeActions(val installHooks: () -> Unit = {}) {
+    constructor(m: ClaudeModule) : this(m::requestInstallHooks)
+}
+
 /** Statue / glow colour for a session state. */
 @androidx.annotation.StringRes
 fun claudeLabelRes(k: ClaudeKind): Int = when (k) {
@@ -77,7 +81,7 @@ private val ParchmentInk = Color(0xFF3A2E28)
  * Sprites come from [ClaudeArt] (scenery-ui); the stage's bottom edge is the ground line the pedestals and the avatar stand on.
  */
 @Composable
-fun ClaudePage(c: ClaudeState, active: Boolean) {
+fun ClaudePage(c: ClaudeState, active: Boolean, installHooks: () -> Unit = {}) {
     val reduced = rememberReducedMotion()
     val ctx = LocalContext.current
     val quotes = remember { runCatching { parseQuotes(ctx.resources.openRawResource(R.raw.claude_quotes).bufferedReader().readText()) }.getOrDefault(emptyList()) }
@@ -102,6 +106,15 @@ fun ClaudePage(c: ClaudeState, active: Boolean) {
     val lit by animateFloatAsState(if (focus == null) .3f else 1f, Motion.spec(reduced, Tokens.Motion.DurMed), label = "lit")
     KitScene(SceneData.claude, active, lightTint = tint, lightAlpha = lit) { sc ->
         with(sc) {
+            val noHooks = c.supported && c.hooks == "not-installed"
+            if (noHooks || (c.supported && c.sessions.isEmpty())) { // idle: say why nothing stands on the pedestals
+                var asked by remember { mutableStateOf(false) }
+                Box(Modifier.anchor("focal")) {
+                    if (noHooks) IdleScreen(R.drawable.ic_claude, stringResource(R.string.idle_hooks_t), stringResource(if (asked) R.string.idle_hooks_asked else R.string.idle_hooks_s), active, iconFace = Face.Marble,
+                        action = stringResource(R.string.idle_hooks_btn), onAction = { asked = true; installHooks() })
+                    else IdleScreen(R.drawable.ic_claude, stringResource(R.string.idle_claude_t), stringResource(R.string.idle_claude_s), active, iconFace = Face.Marble)
+                }
+            } else
             Stage(view, st, clock, avatar, reduced, c.supported, Modifier.anchor("focal"), second, onSwipe = { d -> carousel.swipe(c.sessions, d); pick++ })
         }
     }

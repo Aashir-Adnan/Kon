@@ -21,6 +21,8 @@ data class ClaudeState(
     /** bumped when a session newly finishes / needs the user: the page celebrates / re-centres on these */
     val finishedTick: Int = 0,
     val urgentTick: Int = 0,
+    /** "installed" | "outdated" | "not-installed"; null until the PC says (older companions never do) */
+    val hooks: String? = null,
 )
 
 /** Something the user should hear about. */
@@ -34,25 +36,31 @@ class ClaudeModule(
     override val name = "claude"
     private val _state = MutableStateFlow(ClaudeState())
     val state: StateFlow<ClaudeState> = _state
+    @Volatile private var send: ((JSONObject) -> Unit)? = null
     private var baseline = false // the first snapshot of a connection is history, not news
 
     override fun onReady(ready: Ready, send: (JSONObject) -> Unit) {
         baseline = false
+        this.send = send
         val st = ready.raw.optJSONObject("claude")?.optString("status")
         _state.update { it.copy(supported = st == null || st == "listening") }
     }
 
     override fun onDisconnected() {
         baseline = false
+        send = null
         _state.update { it.copy(sessions = emptyList()) }
     }
+
+    /** Only asks: the PC shows its own confirm panel and installs nothing until the user presses Install there. */
+    fun requestInstallHooks() { send?.invoke(JSONObject().put("type", "install-hooks")) }
 
     override fun onMessage(msg: JSONObject) {
         if (msg.optString("type") != "state") return
         val next = parseSessions(msg, clock())
         val prev = _state.value.sessions
         val news = if (baseline) alerts(prev, next) else emptyList()
-        _state.update { it.copy(sessions = next, finishedTick = it.finishedTick + news.count { a -> a.kind == ClaudeKind.Finished },
+        _state.update { it.copy(sessions = next, hooks = msg.optString("hooks").ifEmpty { null }, finishedTick = it.finishedTick + news.count { a -> a.kind == ClaudeKind.Finished },
             urgentTick = it.urgentTick + news.count { a -> a.kind != ClaudeKind.Finished }) }
         news.forEach(onAlert)
         baseline = true

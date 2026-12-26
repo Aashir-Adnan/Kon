@@ -78,7 +78,8 @@ fun LaunchPage(st: LaunchState, a: LaunchActions, active: Boolean, connected: Bo
         KitScene(SceneData.launcher, active) { sc ->
             with(sc) {
                 Box(Modifier.anchor("focal", minH = 236.dp)) {
-                    GatewayCarousel(st.launchers.size, Modifier.fillMaxSize(), list, onSelect = { sel = it },
+                    if (connected && st.launchers.isEmpty()) IdleScreen(R.drawable.ic_gateway, stringResource(R.string.idle_launch_t), stringResource(R.string.idle_launch_s), active, iconFace = Face.Marble, action = stringResource(R.string.idle_launch_btn), onAction = { a.offers(); adding = true })
+                    else GatewayCarousel(st.launchers.size, Modifier.fillMaxSize(), list, onSelect = { sel = it },
                         onActivate = { if (!busy) a.run(st.launchers[it].id) }, desc = { st.launchers[it].name }, key = { st.launchers[it].id },
                         onAdd = if (connected) ({ a.offers(); adding = true }) else null,
                         addContent = { EngIc(R.drawable.ic_plus, Face.Slate, size = 32.dp) }) { i ->
@@ -107,7 +108,6 @@ fun LaunchPage(st: LaunchState, a: LaunchActions, active: Boolean, connected: Bo
             !connected -> stringResource(R.string.launch_pc_off)
             st.result?.code == "too-fast" -> stringResource(R.string.launch_wait)
             opErr != null -> opErr.error ?: stringResource(R.string.launch_didnt_work)
-            st.launchers.isEmpty() -> stringResource(R.string.launch_empty)
             else -> null
         }
         if (note != null && !adding) Tabula(Modifier.align(Alignment.BottomCenter).padding(bottom = Tokens.Space.lg).riseIn().pressable(onTap = a.clearOp)) { Engraved(note, size = 12.sp, maxLines = 2) }

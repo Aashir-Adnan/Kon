@@ -15,6 +15,8 @@ pub struct ClaudeCtl {
     port: Option<u16>,
     token: String,
     settings: Option<PathBuf>,
+    /// the phone asked to install the hooks; the desktop UI then shows its confirm panel (never installs by itself)
+    pub requested: watch::Sender<bool>,
 }
 
 #[derive(Serialize, Clone)]
@@ -26,6 +28,7 @@ pub struct ClaudeView {
     /// the settings file we would write (shown in the confirm dialog)
     pub settings_path: String,
     pub sessions: usize,
+    pub install_requested: bool,
 }
 
 fn load_or_create(dir: &Path) -> anyhow::Result<(u16, String)> {
@@ -62,7 +65,7 @@ impl ClaudeCtl {
             Ok((p, t)) => (Some(p), t),
             Err(e) => { tracing::warn!("claude receiver unavailable: {e}"); (None, String::new()) }
         };
-        Arc::new(Self { tracker, port, token, settings })
+        Arc::new(Self { tracker, port, token, settings, requested: watch::channel(false).0 })
     }
 
     pub fn view(&self) -> ClaudeView {
@@ -71,12 +74,16 @@ impl ClaudeCtl {
             (Some(p), Some(port)) => hooks::status(p, port, &self.token).unwrap_or(hooks::Status::NotInstalled),
             _ => hooks::Status::NotInstalled,
         };
-        ClaudeView { listening: self.port.is_some(), hooks, settings_path: path.display().to_string(), sessions: self.tracker.len() }
+        ClaudeView { listening: self.port.is_some(), hooks, settings_path: path.display().to_string(), sessions: self.tracker.len(), install_requested: *self.requested.borrow() }
     }
     /// Only call after the user confirmed in the UI. Returns the backup path, if a file existed.
     pub fn install(&self) -> anyhow::Result<Option<String>> {
         let (Some(p), Some(port)) = (&self.settings, self.port) else { anyhow::bail!("Claude Code monitoring is not available") };
+        self.requested.send_replace(false);
         Ok(hooks::install(p, port, &self.token)?.map(|b| b.display().to_string()))
+    }
+    fn hooks_word(&self) -> Value {
+        serde_json::to_value(self.view().hooks).unwrap_or(Value::Null)
     }
     pub fn uninstall(&self) -> anyhow::Result<usize> {
         let p = self.settings.as_ref().ok_or_else(|| anyhow::anyhow!("no home folder"))?;
@@ -90,14 +97,24 @@ impl Module for ClaudeModule {
     fn status(&self) -> &'static str { if self.0.port.is_some() { "listening" } else { "unavailable" } }
     fn watch(&self) -> watch::Receiver<&'static str> { watch::channel(self.status()).1 }
     fn attach(&self, mut from_phone: mpsc::Receiver<Value>, to_phone: mpsc::Sender<Value>) {
-        let t = self.0.tracker.clone();
+        let (ctl, t) = (self.0.clone(), self.0.tracker.clone());
         tokio::spawn(async move {
             let mut rx = t.subscribe();
+            let mut tick = tokio::time::interval(std::time::Duration::from_secs(2)); // hooks change in a file, not in the tracker
+            let mut last = Value::Null;
             loop {
-                if to_phone.send(t.snapshot()).await.is_err() { return }
+                let mut snap = t.snapshot();
+                snap["hooks"] = ctl.hooks_word();
+                if snap != last { if to_phone.send(snap.clone()).await.is_err() { return } last = snap; }
                 tokio::select! {
                     c = rx.changed() => if c.is_err() { return },
-                    m = from_phone.recv() => if m.is_none() { return }, // read-only module: phone messages are ignored
+                    _ = tick.tick() => {}
+                    m = from_phone.recv() => match m {
+                        None => return,
+                        // only a request: the user still confirms on the PC; ignore it when the hooks are already in place
+                        Some(m) if m["type"] == "install-hooks" && ctl.hooks_word() != "installed" => { ctl.requested.send_replace(true); }
+                        Some(_) => {}
+                    },
                 }
             }
         });

@@ -13,19 +13,19 @@ const T = {
   ago: { never: "never", now: "just now", min: (m) => `${m} min ago`, h: (h) => `${h} h ago`, d: (d) => `${d} d ago` },
   chain: {
     aria: "Connection steps",
-    steps: { adapter: "Bluetooth adapter", wifi: "Wi-Fi", listen: "Listening", phone: "Phone", secure: "Secure link", sd: "SoundDeck" },
+    steps: { adapter: "Bluetooth adapter", wifi: "Wi-Fi", listen: "Listening", phone: "Phone", secure: "Secure link", sd: "SoundDeck (optional)" },
     state: { ok: "ok", fail: "failed", pend: "waiting", idle: "not started" },
     fail: {
       off: "Bluetooth is off", "no-adapter": "No Bluetooth adapter", unsupported: "Bluetooth not supported",
-      listen: "Couldn’t start Bluetooth service", secure: "Phone code didn’t match", sdOff: "External control is off", sdDown: "SoundDeck isn’t running",
+      listen: "Couldn’t start Bluetooth service", secure: "Phone code didn’t match",
     },
   },
   act: { firewall: "Allow", netsettings: "Settings", bts: "Open Bluetooth settings", log: "Open log folder", retry: "Retry", pair: "Show pairing code", again: "Pair again", guide: "Show me how", details: "Details" },
   pop: {
     usb: "USB isn’t available yet. Use Bluetooth for now.",
     sdOk: "SoundDeck is connected. Pads on your phone will play.",
-    sdOff: "SoundDeck is running, but External control is off. Turn it on in its settings.",
-    sdDown: "SoundDeck isn’t running. Start it on this PC.",
+    sdOff: "SoundDeck is running, but External control is off. Pads need it; everything else works. Turn it on in its settings.",
+    sdDown: "SoundDeck isn’t running. Pads need it; everything else works.",
     adapter: {
       ok: "Bluetooth is on. Phones can find this PC.", pend: "Starting Bluetooth…",
       off: "Bluetooth is switched off, so phones can’t find this PC. Turn it on.",
@@ -65,7 +65,7 @@ const T = {
   welcome: { title: "Your phone, a deck for this PC", start: "Begin" },
   guide: {
     aria: "Setup steps", step: (i, done) => `Step ${i}${done ? " done" : ""}`,
-    get: "Get Kön on your phone", sdOn: "SoundDeck is connected", sdTurnOn: "Turn on External control", scan: "Scan with Kön", works: "It works", tap: "Tap a pad on your phone",
+    get: "Get Kön on your phone", sdOn: "SoundDeck is connected", sdTurnOn: "Turn on External control", optional: " (optional)", scan: "Scan with Kön", works: "It works", tap: "Tap a pad on your phone",
   },
   settings: { title: "Settings", autostart: "Start on login", launcher: "Launcher", guide: "Guide", version: (v, mock) => `Version ${v}${mock ? " · mock" : ""}`, check: "Check for updates", upToDate: "Up to date" },
   launch: {

@@ -111,18 +111,18 @@ function chain() {
   else if (b.st === "wait") st.adapter = "pend";
   else st.adapter = "fail";
   if (st.listen === "ok") {
-    if (S.phones.some((p) => p.connected)) { st.phone = "ok"; st.secure = "ok"; st.sd = S.sounddeck === "connected" ? "ok" : "fail"; }
+    if (S.phones.some((p) => p.connected)) { st.phone = "ok"; st.secure = "ok"; st.sd = S.sounddeck === "connected" ? "ok" : "idle"; } // SoundDeck is optional: never "fail"
     else if (t && t.secureFailed) { st.phone = "ok"; st.secure = "fail"; }
     else st.phone = "pend";
   }
   return st;
 }
 function failure(st) {
-  const k = ["adapter", "listen", "secure", "sd"].find((k) => st[k] === "fail");
+  const k = ["adapter", "listen", "secure"].find((k) => st[k] === "fail");
   if (!k) return null;
   const b = bt(), F = T.chain.fail;
-  const r = { adapter: F[b.st], listen: F.listen, secure: F.secure, sd: S.sounddeck === "disabled" ? F.sdOff : F.sdDown }[k];
-  const a = { adapter: b.st === "off" ? ["bts"] : [], listen: ["log", "retry"], secure: ["again"], sd: S.sounddeck === "disabled" ? ["guide"] : [] }[k];
+  const r = { adapter: F[b.st], listen: F.listen, secure: F.secure }[k];
+  const a = { adapter: b.st === "off" ? ["bts"] : [], listen: ["log", "retry"], secure: ["again"] }[k];
   return { k, r, a };
 }
 function popInfo(k) {
@@ -231,12 +231,12 @@ const SCREENS = {
     const hit = S.presses > guide.pressBase;
     const body = [0,
       `<div class="gqr">${apkQr}</div><div class="xfer">${ic("download")}${ic("phone")}</div><div class="line">${T.guide.get}</div>`,
-      `<div style="width:100%">${sdTile()}</div><div class="line">${S.sounddeck === "connected" ? T.guide.sdOn : T.guide.sdTurnOn}</div>`,
+      `<div style="width:100%">${sdTile()}</div><div class="line">${S.sounddeck === "connected" ? T.guide.sdOn : T.guide.sdTurnOn + T.guide.optional}</div>`,
       pair.st === "success" ? `<div class="big-ok">${CHECK()}</div><div class="line">${esc(pair.name)}</div>`
         : !bt().ready ? `${btVis(1)}<div class="line">${bt().t}</div>${btDetail()}`
         : `${qr(pair.view && pair.view.svg, pair.st === "expired", "sm")}<div class="xfer">${pair.st === "expired" ? "" : '<span class="dots"><i></i><i></i><i></i></span>'}</div><div class="line">${T.guide.scan}</div>`,
       `<div style="position:relative"><div class="pads ${hit ? "hit" : ""}">${"<i></i>".repeat(9)}</div>${hit ? `<span class="badge st-ok hitok">${CHECK()}</span>` : ""}</div><div class="line">${hit ? T.guide.works : T.guide.tap}</div>`][g];
-    const ok = g === 1 || guideDone(g), dis = ok ? "" : "disabled";
+    const ok = g === 1 || g === 2 || guideDone(g), dis = ok ? "" : "disabled";
     return [
       ["bar", bar(g > 1 ? `<button class="ibtn" data-gprev aria-label="${T.nav.back}">${ic("l-back")}</button>` : '<span class="ibtn"></span>', `<button class="skip" data-go="home">${T.nav.skip}</button>`)],
       ["steps", steps],
@@ -278,6 +278,7 @@ function ccRow() {
   return `<div class="row">${ic("claude")}<b>${C.name}<small class="${st}">${esc(cc.msg || C.state[c.hooks])}${c.sessions ? C.running(c.sessions) : ""}</small></b>${btn(`data-cc="${c.hooks === "installed" ? "ask-remove" : "ask-install"}"`, "", c.hooks === "installed" ? C.remove : c.hooks === "outdated" ? C.reinstall : C.install, "sm")}</div>`;
 }
 async function ccAct(a) {
+  if (a === "cancel" && S.claude.installRequested) invoke("claude_dismiss");
   if (a === "ask-install" || a === "ask-remove") { cc = { ask: a.slice(4), msg: "" }; return render(); }
   cc.ask = null;
   if (a === "install" || a === "remove") {
@@ -431,6 +432,7 @@ document.addEventListener("click", async (e) => {
 });
 function onState(s) {
   S = s;
+  if (s.claude && s.claude.installRequested && !cc.ask) { cc = { ask: "install", msg: "" }; screen = "settings"; } // the phone asked: show the confirm panel, install only on the user's press
   if ((screen === "pair" || (screen === "guide" && guide.step === 3)) && pair.st === "waiting" && pair.known) {
     const np = s.phones.find((p) => !pair.known.has(p.id));
     if (np) { pair.st = "success"; pair.name = np.label; clearTimeout(pair.timer); }

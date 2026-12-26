@@ -125,7 +125,7 @@ class MainActivity : ComponentActivity() {
         val btEnabled = getSystemService(BluetoothManager::class.java)?.adapter?.isEnabled != false
         val via = (state as? LinkState.Connected)?.via ?: (state as? LinkState.Connecting)?.via ?: ""
         val btRequired = p != null && p.tcp == null && !via.contains("usb", true) && via != "wifi"
-        val rows = if (p == null) emptyList() else buildChecklist(pc, btRequired, btEnabled, btGranted, state, if (state is LinkState.Connected) deck.status else null)
+        val rows = if (p == null) emptyList() else buildChecklist(pc, btRequired, btEnabled, btGranted, state)
         val onFix = { f: Fix -> when (f) {
             Fix.TurnOnBluetooth -> btEnable.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
             Fix.GrantPermission -> if (askedBt) appSettings() else { askedBt = true; btPerm.launch(Manifest.permission.BLUETOOTH_CONNECT) } // second tap after a denial: system won't ask again
@@ -138,7 +138,7 @@ class MainActivity : ComponentActivity() {
         val deckActions = remember { DeckActions(link.soundDeck) }
         val mediaActions = remember { MediaActions(link.media) }
         val launchActions = remember { LaunchActions(link.launch::run, link.launch::dismissResult, link.launch::requestOffers, link.launch::add, link.launch::addLink, link.launch::remove, link.launch::move, link.launch::clearOp) }
-        val host = PageHost(deck, deckActions, media, mediaActions, garage, garageActions, claudeSessions, launchSt, launchActions, match, remember { MatchActions(link.match) })
+        val host = PageHost(deck, deckActions, media, mediaActions, garage, garageActions, claudeSessions, ClaudeActions(link.claude), launchSt, launchActions, match, remember { MatchActions(link.match) })
         var scanNow by remember { mutableStateOf(false) }
         val guide = @Composable { onScan: () -> Unit, onSkip: () -> Unit ->
             GuideScreen(btGranted, camGranted, { if (Build.VERSION.SDK_INT >= 31) btPerm.launch(Manifest.permission.BLUETOOTH_CONNECT) }, { camPerm.launch(Manifest.permission.CAMERA) }, onScan, onSkip)

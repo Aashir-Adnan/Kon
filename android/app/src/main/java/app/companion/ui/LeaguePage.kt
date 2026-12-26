@@ -65,7 +65,9 @@ private fun plaque(t: Tone): Face = when (t) { Tone.Alert -> Face.Terra; Tone.Ok
 fun LeaguePage(m: MatchState, a: MatchActions, active: Boolean) {
     val v = leagueView(m)
     KitScene(SceneData.league, active, lightTint = tint(v.tone), lightAlpha = if (m.running) 1f else .35f) { sc ->
-        with(sc) { Box(Modifier.anchor("focal"), Alignment.Center) { Centre(m, v, a) } }
+        with(sc) { Box(Modifier.anchor("focal"), Alignment.Center) {
+            if (m.supported && !m.running) IdleScreen(R.drawable.ic_desktop, stringResource(R.string.lg_closed_t), stringResource(R.string.lg_closed_s), active) else Centre(m, v, a)
+        } }
     }
 }
 

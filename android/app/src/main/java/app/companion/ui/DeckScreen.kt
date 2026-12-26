@@ -26,6 +26,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.sp
@@ -50,9 +51,25 @@ class DeckActions(val press: (Sound, String) -> Unit = { _, _ -> }, val release:
 @Composable
 fun ClubPage(st: DeckState, a: DeckActions, active: Boolean) {
     KitScene(SceneData.soundboard, active, overlay = { sc ->
-        with(sc) { Box(Modifier.anchor("focal")) { PadArea(st, a) } }
+        with(sc) {
+            Box(Modifier.anchor("focal")) {
+                if (st.status == "connected") PadArea(st, a)
+                else IdleScreen(R.drawable.ic_soundboard, stringResource(R.string.idle_deck_t), stringResource(if (st.status == "disabled") R.string.idle_deck_off else R.string.idle_deck_down), active)
+            }
+        }
+        Box(Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(start = Tokens.Space.md, bottom = 4.dp)) { DeckStatusLine(st.status) }
         if (st.boards.size > 1) BoardChips(st, a, Modifier.align(Alignment.TopStart).statusBarsPadding().padding(top = 6.dp))
     })
+}
+
+/** Small engraved line: Sound Deck Studio's state (it is optional, so this is information, not a warning). */
+@Composable
+private fun DeckStatusLine(status: String) {
+    val (res, tint) = when (status) { "connected" -> R.string.deck_status_on to Deck.ok; "disabled" -> R.string.deck_status_off to Deck.hi; else -> R.string.deck_status_down to Deck.dim }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(Modifier.size(7.dp).clip(CircleShape).background(tint))
+        Engraved(stringResource(res), size = 10.sp, align = androidx.compose.ui.text.style.TextAlign.Start)
+    }
 }
 
 @Composable

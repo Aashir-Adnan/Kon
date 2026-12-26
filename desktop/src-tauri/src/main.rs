@@ -49,6 +49,8 @@ fn claude_install(s: State<App>, confirmed: bool) -> Result<Option<String>, Stri
     s.core.claude_install().map_err(err)
 }
 #[tauri::command]
+fn claude_dismiss(s: State<App>) { s.core.claude_dismiss() }
+#[tauri::command]
 fn claude_uninstall(s: State<App>, confirmed: bool) -> Result<usize, String> {
     if !confirmed { return Err("not confirmed".into()) }
     s.core.claude_uninstall().map_err(err)
@@ -244,7 +246,7 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--minimized"])))
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .invoke_handler(tauri::generate_handler![get_state, claude_install, claude_uninstall, launch_get, launch_set_browser, launch_set_jam, launch_set_in_preset, launch_add_exe, launch_remove, start_pairing, forget_phone, get_autostart, set_autostart, install_update, check_update_now, open_log_folder, open_bt_settings, app_qr, fix_firewall, open_network_settings])
+        .invoke_handler(tauri::generate_handler![get_state, claude_install, claude_dismiss, claude_uninstall, launch_get, launch_set_browser, launch_set_jam, launch_set_in_preset, launch_add_exe, launch_remove, start_pairing, forget_phone, get_autostart, set_autostart, install_update, check_update_now, open_log_folder, open_bt_settings, app_qr, fix_firewall, open_network_settings])
         .on_window_event(|w, e| {
             // close = hide to tray; Quit lives in the tray menu
             if let tauri::WindowEvent::CloseRequested { api, .. } = e {
