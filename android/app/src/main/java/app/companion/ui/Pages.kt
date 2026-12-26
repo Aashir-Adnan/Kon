@@ -85,7 +85,7 @@ private fun TvScreen(m: MediaState, a: MediaActions, active: Boolean) = BoxWithC
                 }
                 Column(Modifier.weight(1f)) {
                     Engraved(m.title, Face.Slate, size = 19.sp, maxLines = 2, align = androidx.compose.ui.text.style.TextAlign.Start)
-                    Prose(m.artist, color = Face.Slate.ink.copy(alpha = .8f), size = 15.sp, align = androidx.compose.ui.text.style.TextAlign.Start, maxLines = 1)
+                    Prose(m.artist, color = Face.Slate.ink.copy(alpha = .8f), size = 15.sp, align = androidx.compose.ui.text.style.TextAlign.Start, maxLines = 1, face = Face.Slate)
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {

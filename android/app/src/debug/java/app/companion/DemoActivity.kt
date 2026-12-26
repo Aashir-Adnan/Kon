@@ -15,15 +15,27 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 
 /**
  * Debug-only: the connected home with fake data (12 pads, 4 playing; a track on the TV) for screenshots and
  * frame-time measurement: adb shell am start -n app.companion/.DemoActivity [--ei page 0|1|2].
  * `--es s <Name>` renders one designed state instead (Name = a Pv* preview in ui/Previews.kt, e.g. PvSdDown).
+ * Each page carries its id as a resource-id and every action logs `KonProbe: hit <page>`: android/tools/input_check.py reads both.
  */
+@OptIn(ExperimentalComposeUiApi::class)
 class DemoActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        hideStatusBar()
         // Real connected path without the QR: `--es pair '<pairing json with "tcp":"127.0.0.1:41800">'` (adb reverse tcp:41800 tcp:41800).
         intent.getStringExtra("pair")?.let { j ->
             Pairing.parse(j)?.let { (application as App).store.run { save(it); onboarded = true } }
@@ -53,8 +65,16 @@ class DemoActivity : ComponentActivity() {
             var off by remember { mutableStateOf(setOf<String>()) }
             val g = GarageState("Aashir-PC", "Bluetooth", BuildConfig.VERSION_NAME, disabled = off)
             val launch = app.companion.launch.LaunchState(launchers = if ("launch" in idle) emptyList() else listOf(app.companion.launch.LaunchItem("discord", "Discord", "discord"), app.companion.launch.LaunchItem("browser", "Browser", "browser"), app.companion.launch.LaunchItem("spotify", "Spotify", "spotify")))
-            val host = PageHost(deck, DeckActions(), media, MediaActions(), g, GarageActions(setPage = { id, on -> off = if (on) off - id else off + id }), claude = claude, launch = launch, match = matchDemo, matchActions = MatchActions())
-            CompanionTheme { Surface(color = Deck.bg) { HomeScreen(host, enabledPages(HomePages, off), intent.getIntExtra("page", 0)) } }
+            val host = PageHost(deck, DeckActions(press = { _, _ -> hit("club") }), media, MediaActions(toggle = { hit("living") }),
+                g, GarageActions(guide = { hit("garage") }, setPage = { id, on -> off = if (on) off - id else off + id }), claude = claude,
+                launch = launch, launchActions = LaunchActions(run = { hit("launch") }), match = matchDemo, matchActions = MatchActions(accept = { hit("league") }))
+            val tagged = remember { HomePages.map { p -> HomePage(p.id, p.title, p.icon, p.required) { h, a -> Box(Modifier.fillMaxSize().testTag(p.id)) { p.content(h, a) } } } }
+            CompanionTheme { Surface(Modifier.semantics { testTagsAsResourceId = true }, color = Deck.bg) { Box(Modifier.fillMaxSize()) {
+                HomeScreen(host, enabledPages(tagged, off), intent.getIntExtra("page", 0))
+                BatteryChip(Modifier.align(androidx.compose.ui.Alignment.TopEnd).padding(10.dp))
+            } } }
         }
     }
 }
+
+private fun hit(page: String) { android.util.Log.i("KonProbe", "hit $page") }

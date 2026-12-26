@@ -53,14 +53,22 @@ class ClaudeAvatarTest {
     @Test fun quoteNeverRepeatsBackToBackAndCoversTheBank() {
         val a = ClaudeAvatar(bank, lcg(11)); var prev: String? = null; val seen = mutableSetOf<String>()
         repeat(2_000) { i ->
-            a.tap(i * 10L); val q = a.step(i * 10L + 1).speech!!.quote.text
+            val t = i * ClaudeAvatar.SPEECH_MS // each tap after the last quote ran out (a tap while talking dismisses)
+            a.tap(t); val q = a.step(t + 1).speech!!.quote.text
             assertNotEquals(prev, q); prev = q; seen += q
         }
         assertEquals(bank.map { it.text }.toSet(), seen)
         // extremes of the random source still pick a valid, different quote
-        for (r in listOf(0f, .9999999f)) { val b = ClaudeAvatar(bank, Rand { r }); b.tap(0); val f = b.step(1).speech!!.quote; b.tap(2); assertNotEquals(f, b.step(3).speech!!.quote) }
-        val one = ClaudeAvatar(listOf(Quote("only", null)), lcg(1)); one.tap(0); one.tap(1); assertEquals("only", one.step(2).speech!!.quote.text)
+        for (r in listOf(0f, .9999999f)) { val b = ClaudeAvatar(bank, Rand { r }); b.tap(0); val f = b.step(1).speech!!.quote; val t = ClaudeAvatar.SPEECH_MS; b.tap(t); assertNotEquals(f, b.step(t + 1).speech!!.quote) }
+        val one = ClaudeAvatar(listOf(Quote("only", null)), lcg(1)); one.tap(0); one.tap(ClaudeAvatar.SPEECH_MS); assertEquals("only", one.step(ClaudeAvatar.SPEECH_MS + 1).speech!!.quote.text)
         val none = ClaudeAvatar(emptyList(), lcg(1)); none.tap(0); assertNull(none.step(1).speech)
+    }
+
+    @Test fun secondTapDismissesTheQuote() {
+        val a = ClaudeAvatar(bank, lcg(5))
+        a.tap(0); assertNotNull(a.step(1).speech)
+        a.tap(100); assertNull(a.step(101).speech) // tapping while he talks closes the bubble, no new quote
+        a.tap(200); assertNotNull(a.step(201).speech) // a fresh tap after it is gone speaks again
     }
 
     @Test fun talkingWavingAndCelebratingHoldHimInPlace() {
@@ -91,5 +99,15 @@ class ClaudeAvatarTest {
         now += 1; assertEquals("c", c.view(ss).centreSession?.id) // back to focus
         c.swipe(ss, -1); c.release(); assertEquals("c", c.view(ss).centreSession?.id)
         c.swipe(ss, -1); assertEquals("c", c.view(ss.filter { it.id != "b" }).centreSession?.id) // picked session ended
+    }
+
+    // A drag the carousel can't use must go to the page pager, or the Claude page traps every swipe (0.5.0 regression).
+    @Test fun carouselOnlyClaimsSwipesItCanUse() {
+        val c = StatueCarousel { 0L }
+        assertFalse(c.canSwipe(emptyList(), 1)); assertFalse(c.canSwipe(emptyList(), -1))
+        val one = listOf(s("a", ClaudeKind.Working, 1, "alpha"))
+        assertFalse(c.canSwipe(one, 1)); assertFalse(c.canSwipe(one, -1))
+        val ss = listOf(s("a", ClaudeKind.Finished, 1, "alpha"), s("c", ClaudeKind.Waiting, 2, "gamma")) // centre is c, the right end
+        assertFalse(c.canSwipe(ss, 1)); assertTrue(c.canSwipe(ss, -1))
     }
 }

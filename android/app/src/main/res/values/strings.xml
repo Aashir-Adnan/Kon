@@ -171,8 +171,6 @@
     <string name="launch_asking">Asking the PC…</string>
     <string name="launch_add">Add</string>
     <string name="launch_remove">Remove %1$s</string>
-    <string name="launch_earlier">Move earlier</string>
-    <string name="launch_later">Move later</string>
     <!-- league page -->
     <string name="lg_update_t">Update Kön on your PC</string>
     <string name="lg_update_s">This PC app is too old</string>
@@ -202,4 +200,5 @@
     <string name="lg_seconds">%1$ds</string>
     <string name="lg_err_late">Too late: the ready check already ended</string>
     <string name="lg_err_fail">Couldn\'t reach the League client</string>
+    <string name="battery_desc">Phone battery %1$d%%</string>
 </resources>

@@ -35,7 +35,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardType
-import kotlinx.coroutines.launch
 
 /** Everything the launch page can do. Each maps to a protocol message that carries ids or a link, never a path. */
 class LaunchActions(
@@ -71,7 +70,6 @@ fun LaunchPage(st: LaunchState, a: LaunchActions, active: Boolean, connected: Bo
     val list = rememberLazyListState()
     var sel by remember { mutableIntStateOf(0) }
     var adding by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
     val busy = st.running != null || !connected
     val cur = st.launchers.getOrNull(sel)
     Box(Modifier.fillMaxSize()) {
@@ -94,12 +92,7 @@ fun LaunchPage(st: LaunchState, a: LaunchActions, active: Boolean, connected: Bo
                             if (line != null) Engraved(line, f, Modifier.padding(horizontal = 4.dp), size = 9.sp, ink = if (s == ItemState.Failed) G.terra else f.ink)
                         }
                     }
-                    if (cur != null) Row(Modifier.align(Alignment.BottomCenter), horizontalArrangement = Arrangement.spacedBy(Tokens.Space.md), verticalAlignment = Alignment.CenterVertically) {
-                        val earlier = stringResource(R.string.launch_earlier); val later = stringResource(R.string.launch_later)
-                        Coin(R.drawable.ic_skip_back, Face.Marble, Modifier.size(48.dp).pressable(onTap = { a.move(cur.id, -1); scope.launch { list.animateScrollToItem((sel - 1).coerceAtLeast(0)) } }), 20.dp, earlier)
-                        Seal(stringResource(R.string.launch_remove, cur.name)) { a.remove(cur.id) }
-                        Coin(R.drawable.ic_skip_forward, Face.Marble, Modifier.size(48.dp).pressable(onTap = { a.move(cur.id, 1); scope.launch { list.animateScrollToItem((sel + 1).coerceAtMost(st.launchers.size - 1)) } }), 20.dp, later)
-                    }
+                    if (cur != null) Box(Modifier.align(Alignment.BottomCenter)) { Seal(stringResource(R.string.launch_remove, cur.name)) { a.remove(cur.id) } }
                 }
             }
         }
@@ -139,7 +132,7 @@ private fun AddGateway(st: LaunchState, a: LaunchActions, close: () -> Unit) {
                 Box(Modifier.weight(1f).heightIn(min = 48.dp).stone(Face.Slate, 5).padding(horizontal = 12.dp), Alignment.CenterStart) {
                     BasicTextField(link, { link = it }, Modifier.fillMaxWidth(), singleLine = true, cursorBrush = SolidColor(Face.Slate.ink),
                         textStyle = TextStyle(color = Face.Slate.ink, fontFamily = Fonts.Body, fontSize = 15.sp), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
-                    if (link.isEmpty()) Prose(stringResource(R.string.launch_link_hint), color = Face.Slate.ink.copy(alpha = .6f), size = 13.sp, align = TextAlign.Start, maxLines = 1)
+                    if (link.isEmpty()) Prose(stringResource(R.string.launch_link_hint), color = Face.Slate.ink.copy(alpha = .6f), size = 13.sp, align = TextAlign.Start, maxLines = 1, face = Face.Slate)
                 }
                 StoneButton(stringResource(R.string.launch_link_add), { a.addLink(link.trim()) }, face = Face.Bronze, icon = R.drawable.ic_check)
             }

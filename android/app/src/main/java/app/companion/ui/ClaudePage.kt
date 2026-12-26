@@ -9,12 +9,13 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.gestures.FlingBehavior
+import androidx.compose.foundation.gestures.ScrollScope
+import androidx.compose.foundation.gestures.rememberScrollableState
+import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -71,7 +72,8 @@ fun claudeColor(k: ClaudeKind?): Color = when (k) {
 }
 
 private const val STATUE_STEP = .27f // neighbour spacing, fraction of the stage width
-private const val AVATAR_H = .22f      // avatar height, fraction of the stage; pedestals stand above this floor lane so he never covers a plaque
+private const val AVATAR_H = .22f      // avatar height, fraction of the stage
+private const val SET_BACK = .02f      // pedestals stand on the floor this far behind its front edge (a fraction of the stage); he walks in front
 private const val PEDESTAL_W = .2f   // pedestal width, fraction of the stage width (centre statue; neighbours scale down)
 private val ParchmentInk = Color(0xFF3A2E28)
 
@@ -115,20 +117,30 @@ fun ClaudePage(c: ClaudeState, active: Boolean, installHooks: () -> Unit = {}) {
                     else IdleScreen(R.drawable.ic_claude, stringResource(R.string.idle_claude_t), stringResource(R.string.idle_claude_s), active, iconFace = Face.Marble)
                 }
             } else
-            Stage(view, st, clock, avatar, reduced, c.supported, Modifier.anchor("focal"), second, onSwipe = { d -> carousel.swipe(c.sessions, d); pick++ })
+            Stage(view, st, clock, avatar, reduced, c.supported, Modifier.anchor("focal"), second, canSwipe = { d -> carousel.canSwipe(c.sessions, d) }, onSwipe = { d -> carousel.swipe(c.sessions, d); pick++ })
         }
     }
 }
 
 @Composable
-private fun Stage(view: CarouselView, st: State<AvatarState>, clock: State<Long>, avatar: ClaudeAvatar, reduced: Boolean, supported: Boolean, modifier: Modifier, second: Int, onSwipe: (Int) -> Unit) {
+private fun Stage(view: CarouselView, st: State<AvatarState>, clock: State<Long>, avatar: ClaudeAvatar, reduced: Boolean, supported: Boolean, modifier: Modifier, second: Int, canSwipe: (Int) -> Boolean, onSwipe: (Int) -> Unit) {
     var drag by remember { mutableFloatStateOf(0f) }
+    var owned by remember { mutableStateOf(false) } // this gesture moved the carousel: keep its fling from paging
     val thresholdPx = with(LocalDensity.current) { 56.dp.toPx() }
-    // draggable (not a raw pointer handler) so this stage wins horizontal drags over the page pager, like a nested LazyRow
-    BoxWithConstraints(modifier.draggable(rememberDraggableState { dx ->
-        drag += dx
-        if (abs(drag) > thresholdPx) { onSwipe(if (drag < 0) 1 else -1); drag = 0f }
-    }, Orientation.Horizontal, onDragStopped = { drag = 0f })) {
+    val can = rememberUpdatedState(canSwipe); val swipe = rememberUpdatedState(onSwipe)
+    // scrollable, not draggable: a delta it returns unconsumed (no statue that way, or no sessions) goes on to the page
+    // pager through nested scroll, like a LazyRow at its end. draggable kept every drag here, so the page could not be left.
+    val scroll = rememberScrollableState { dx ->
+        if (!can.value(if (drag + dx < 0) 1 else -1)) { drag = 0f; 0f } else {
+            owned = true; drag += dx
+            if (abs(drag) > thresholdPx) { swipe.value(if (drag < 0) 1 else -1); drag = 0f }
+            dx
+        }
+    }
+    val fling = remember { object : FlingBehavior {
+        override suspend fun ScrollScope.performFling(initialVelocity: Float): Float { val v = if (owned) 0f else initialVelocity; owned = false; drag = 0f; return v }
+    } }
+    BoxWithConstraints(modifier.scrollable(scroll, Orientation.Horizontal, flingBehavior = fling)) {
         val w = maxWidth; val h = maxHeight
         val d = LocalDensity.current
         val slide = remember { Animatable(0f) }
@@ -166,7 +178,7 @@ private fun BoxWithConstraintsScope.Statue(s: ClaudeSession?, o: Int, w: android
     val idle = s == null || s.kind == ClaudeKind.Idle
     val label = s?.let { stringResource(claudeLabelRes(it.kind)) }
     val desc = if (s == null) stringResource(R.string.claude_empty_pedestal) else stringResource(R.string.claude_state_desc, s.name, label!!)
-    Box(Modifier.offset(x = w * (.5f + o * STATUE_STEP) - pw / 2, y = h - ph - sh * 1.05f - (h * AVATAR_H - ph * .25f)).size(pw, ph + sh * 1.05f)
+    Box(Modifier.offset(x = w * (.5f + o * STATUE_STEP) - pw / 2, y = h - ph - sh * 1.05f - h * SET_BACK).size(pw, ph + sh * 1.05f)
         .graphicsLayer { translationX = slide.value * STATUE_STEP * with(d) { w.toPx() }; alpha = a }
         .semantics { contentDescription = desc }) {
         // glow behind the statue: tinted by state, plain dim marble for idle / empty
