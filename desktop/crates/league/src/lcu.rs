@@ -162,10 +162,30 @@ pub async fn start_queue(lf: &Lockfile) -> Result<Result<(), String>, Box<dyn st
 }
 
 async fn request(lf: &Lockfile, method: &str, path: &str) -> Result<(bool, Option<Value>), Box<dyn std::error::Error + Send + Sync>> {
+    let (ok, body) = raw(lf, method, path, None).await?;
+    Ok((ok, serde_json::from_slice(&body).ok())) // the body is kept on errors too: the client says why it refused
+}
+
+/// A write the phone asked for (champion select: hover, lock, bench swap, reroll, trades). Ok(()) when the client said 2xx;
+/// Err(its reason) when it refused. `body` is a JSON string (hover), else empty.
+pub async fn write(lf: &Lockfile, method: &str, path: &str, body: Option<&str>) -> Result<Result<(), String>, Box<dyn std::error::Error + Send + Sync>> {
+    let (ok, resp) = raw(lf, method, path, body).await?;
+    let why = |b: Value| b["message"].as_str().or(b["errorCode"].as_str()).map(String::from);
+    Ok(if ok { Ok(()) } else { Err(serde_json::from_slice(&resp).ok().and_then(why).unwrap_or_else(|| "refused".into())) })
+}
+
+/// GET a binary asset (a champion icon). None on any non-2xx.
+pub async fn fetch(lf: &Lockfile, path: &str) -> Result<Option<Vec<u8>>, Box<dyn std::error::Error + Send + Sync>> {
+    let (ok, body) = raw(lf, "GET", path, None).await?;
+    Ok(ok.then_some(body))
+}
+
+async fn raw(lf: &Lockfile, method: &str, path: &str, body: Option<&str>) -> Result<(bool, Vec<u8>), Box<dyn std::error::Error + Send + Sync>> {
     let mut s = open(lf).await?;
-    // POSTs carry an empty body but say it is JSON, like the client's own libraries do (the real LCU is stricter than a bare request).
-    let ctype = if method == "POST" { "Content-Type: application/json\r\n" } else { "" };
-    s.write_all(format!("{method} {path} HTTP/1.0\r\nContent-Length: 0\r\n{ctype}Host: 127.0.0.1:{}\r\nAuthorization: {}\r\nAccept: application/json\r\n\r\n", lf.port, lf.auth()).as_bytes()).await?;
+    // Writes say their body is JSON (empty or not), like the client's own libraries do (the real LCU is stricter than a bare request).
+    let ctype = if method == "GET" { "" } else { "Content-Type: application/json\r\n" };
+    let body = body.unwrap_or("");
+    s.write_all(format!("{method} {path} HTTP/1.0\r\nContent-Length: {}\r\n{ctype}Host: 127.0.0.1:{}\r\nAuthorization: {}\r\nAccept: application/json\r\n\r\n{body}", body.len(), lf.port, lf.auth()).as_bytes()).await?;
     let (mut buf, mut chunk) = (Vec::new(), [0u8; 4096]);
     let end = tokio::time::Instant::now() + Duration::from_secs(5);
     // Stop as soon as the response is complete: the client may keep the connection open even for HTTP/1.0.
@@ -175,13 +195,13 @@ async fn request(lf: &Lockfile, method: &str, path: &str) -> Result<(bool, Optio
             _ => break, // EOF, TLS close without close_notify, or timeout: use what we have
         }
     }
-    let (ok, body) = parse_http(&buf, true).ok_or("no HTTP response from the client")?;
+    let (ok, resp) = parse_http(&buf, true).ok_or("no HTTP response from the client")?;
     if method != "GET" { // every write is logged: what we sent, what the client said
         let text = String::from_utf8_lossy(&buf);
-        let b = String::from_utf8_lossy(&body);
-        tracing::info!("league: {method} {path} -> {} {}", text.lines().next().unwrap_or("(no status)"), b.chars().take(200).collect::<String>());
+        let b = String::from_utf8_lossy(&resp);
+        tracing::info!("league: {method} {path} {body} -> {} {}", text.lines().next().unwrap_or("(no status)"), b.chars().take(200).collect::<String>());
     }
-    Ok((ok, serde_json::from_slice(&body).ok())) // the body is kept on errors too: the client says why it refused
+    Ok((ok, resp))
 }
 
 /// (2xx?, body) once `buf` holds a whole HTTP response (Content-Length or chunked), or at `eof` with whatever arrived.

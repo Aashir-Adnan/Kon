@@ -13,6 +13,7 @@ struct State {
     searches: u32,
     refuse_search: bool,
     champ: Option<String>,
+    writes: Vec<String>,
     declines: u32,
 }
 fn ready_json(r: &(String, f64, String)) -> String {
@@ -32,7 +33,7 @@ impl Lcu {
         let port = l.local_addr().unwrap().port();
         let lockfile = dir.join("lockfile");
         std::fs::write(&lockfile, format!("LeagueClient:1:{port}:{PW}:http")).unwrap();
-        let me = Arc::new(Self { state: Arc::new(Mutex::new(State { phase: "None".into(), ready: None, accepts: 0, searches: 0, refuse_search: false, champ: None, declines: 0 })), ev: broadcast::channel(64).0, stop: watch::channel(false).0, lockfile });
+        let me = Arc::new(Self { state: Arc::new(Mutex::new(State { phase: "None".into(), ready: None, accepts: 0, searches: 0, refuse_search: false, champ: None, writes: vec![], declines: 0 })), ev: broadcast::channel(64).0, stop: watch::channel(false).0, lockfile });
         let bg = me.clone();
         tokio::spawn(async move {
             let mut stop = bg.stop.subscribe();
@@ -60,6 +61,10 @@ impl Lcu {
         let j = v.to_string();
         self.state.lock().unwrap().champ = Some(j.clone());
         let _ = self.ev.send(format!(r#"[8,"OnJsonApiEvent_lol-champ-select_v1_session",{{"data":{j},"eventType":"Update","uri":"/lol-champ-select/v1/session"}}]"#));
+    }
+    /// Champion-select writes the "client" honoured, as "METHOD path body", in order.
+    pub fn writes(&self) -> Vec<String> {
+        self.state.lock().unwrap().writes.clone()
     }
     /// Make the "client" refuse to start the queue (a non-leader).
     pub fn set_refuse_search(&self, v: bool) {
@@ -133,6 +138,25 @@ impl Lcu {
                 _ => None,
             }
         };
+        if path.starts_with("/lol-game-data/assets/v1/champion-icons/") {
+            // a 120 px "portrait" for champion 103 only; everything else is missing like on the real client
+            if path.ends_with("/103.png") {
+                use image::{codecs::png::PngEncoder, ImageEncoder};
+                let px: Vec<u8> = (0..120u32 * 120 * 4).map(|i| (i * 7 % 251) as u8).collect();
+                let mut png = vec![];
+                PngEncoder::new(&mut png).write_image(&px, 120, 120, image::ExtendedColorType::Rgba8).unwrap();
+                let _ = s.write_all(format!("HTTP/1.0 200 OK\r\nContent-Type: image/png\r\nContent-Length: {}\r\n\r\n", png.len()).as_bytes()).await;
+                let _ = s.write_all(&png).await;
+            } else { let _ = s.write_all(b"HTTP/1.0 404 Not Found\r\n\r\n").await; }
+            return;
+        }
+        if (text.starts_with("POST ") || text.starts_with("PATCH ")) && path.starts_with("/lol-champ-select/v1/session/") {
+            // like the real client: only in champion select; the call is recorded with its body
+            let ok = { let mut st = self.state.lock().unwrap(); let ok = st.phase == "ChampSelect" && text.to_lowercase().contains("content-type: application/json");
+                if ok { let method = text.split_whitespace().next().unwrap_or(""); let body = text.split("\r\n\r\n").nth(1).unwrap_or("").trim_end_matches('\0'); st.writes.push(format!("{method} {path} {body}")); } ok };
+            let _ = s.write_all(if ok { "HTTP/1.0 204 No Content\r\n\r\n" } else { "HTTP/1.0 409 Conflict\r\n\r\n" }.as_bytes()).await;
+            return;
+        }
         if text.starts_with("POST ") && path == "/lol-lobby/v2/lobby/matchmaking/search" {
             // like the real client: only from a lobby, and (mock rule) only the party leader: `refuse_search`
             let ok = { let mut st = self.state.lock().unwrap(); let ok = st.phase == "Lobby" && !st.refuse_search && text.to_lowercase().contains("content-type: application/json"); if ok { st.searches += 1; st.phase = "Matchmaking".into(); let _ = self.ev.send(r#"[8,"OnJsonApiEvent_lol-gameflow_v1_gameflow-phase",{"data":"Matchmaking","eventType":"Update","uri":"/lol-gameflow/v1/gameflow-phase"}]"#.to_string()); } ok };

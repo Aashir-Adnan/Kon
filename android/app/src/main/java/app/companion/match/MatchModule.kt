@@ -7,6 +7,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import org.json.JSONObject
 
+/** A swap with a teammate as the client lists it: [state] is "available" (I may ask), "sent" (I asked), "received" (they asked me), "busy" or "invalid". [cell] is the other player. */
+data class Trade(val id: Int, val cell: Int, val state: String)
+
 /** Champion select as the PC reports it (docs/protocol.md `champ`). Ids are champion ids; 0 = none. */
 data class Champ(
     val aram: Boolean = false,
@@ -17,7 +20,7 @@ data class Champ(
     val turnAction: Int? = null, val turnKind: String? = null, val turnChampion: Int = 0,
     val mine: List<Pair<Int, Int>> = emptyList(), val theirs: List<Int> = emptyList(),
     val bansMine: List<Int> = emptyList(), val bansTheirs: List<Int> = emptyList(),
-    val bench: List<Int> = emptyList(), val rerolls: Int = 0,
+    val bench: List<Int> = emptyList(), val rerolls: Int = 0, val trades: List<Trade> = emptyList(),
     /** What I may choose in the open action (pickable / bannable). */
     val avail: List<Int> = emptyList(),
 ) {
@@ -31,9 +34,28 @@ data class Champ(
                 t?.optInt("action"), t?.optString("kind"), t?.optInt("champion") ?: 0,
                 List(mine?.length() ?: 0) { mine!!.getJSONArray(it).let { p -> p.optInt(0) to p.optInt(1) } },
                 ints(o.optJSONArray("theirs")), ints(o.optJSONArray("bansMine")), ints(o.optJSONArray("bansTheirs")),
-                ints(o.optJSONArray("bench")), o.optInt("rerolls"), ints(o.optJSONArray("avail")))
+                ints(o.optJSONArray("bench")), o.optInt("rerolls"),
+                o.optJSONArray("trades").let { a -> List(a?.length() ?: 0) { a!!.getJSONArray(it).let { t -> Trade(t.optInt(0), t.optInt(1), t.optString(2)) } } },
+                ints(o.optJSONArray("avail")))
         }
     }
+}
+
+object Portraits {
+    const val KEEP = 200
+    const val MAX_BYTES = 24 * 1024
+    const val MAX_PX = 96
+    const val CHUNK = 40
+    private val HASH = Regex("[0-9a-f]{16}")
+    private val SIG = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
+
+    /** Is this safe to hand to the decoder? Size and header dimensions only; nothing is decoded here. */
+    fun acceptable(b: ByteArray): Boolean {
+        if (b.isEmpty() || b.size > MAX_BYTES || b.size < 24 || !SIG.indices.all { b[it] == SIG[it] } || String(b, 12, 4, Charsets.ISO_8859_1) != "IHDR") return false
+        fun i(o: Int) = ((b[o].toInt() and 255) shl 24) or ((b[o + 1].toInt() and 255) shl 16) or ((b[o + 2].toInt() and 255) shl 8) or (b[o + 3].toInt() and 255)
+        return i(16) in 1..MAX_PX && i(20) in 1..MAX_PX
+    }
+    fun validHash(h: String) = HASH.matches(h)
 }
 
 /**
@@ -61,6 +83,8 @@ data class MatchState(
     val champ: Champ? = null,
     /** Champion id -> name, sent once per link. */
     val names: Map<Int, String> = emptyMap(),
+    /** Champion id -> small PNG from the PC (untrusted, capped); at most [Portraits.KEEP] kept, least recently used first out. */
+    val portraits: Map<Int, ByteArray> = emptyMap(),
 ) {
     /** "Find match" is offered: League open and the player is in a lobby, not yet queued. */
     val canFind get() = running && phase == "Lobby"
@@ -81,13 +105,14 @@ class MatchModule(private val onFound: () -> Unit = {}, private val onFoundOver:
         _state.update { it.copy(supported = st != null) } // an older PC without the module: say so, don't fake "not running"
     }
 
-    override fun onDisconnected() { send = null; apply(MatchState(supported = _state.value.supported)) }
+    override fun onDisconnected() { send = null; asked.clear(); apply(MatchState(supported = _state.value.supported)) }
 
     override fun onMessage(msg: JSONObject) {
         if (msg.optString("type") == "result") {
             if (msg.optString("command").startsWith("match.")) _state.update { it.copy(answerError = if (msg.optBoolean("ok")) null else msg.optString("code", "failed"), answerReason = if (msg.optBoolean("ok")) null else msg.optString("reason").takeIf { r -> r.isNotBlank() && r != "null" }) }
             return
         }
+        if (msg.optString("type") == "portrait") { portrait(msg); return }
         if (msg.optString("type") == "champs") {
             val n = msg.optJSONObject("names") ?: return
             _state.update { it.copy(names = n.keys().asSequence().mapNotNull { k -> k.toIntOrNull()?.let { id -> id to n.optString(k) } }.toMap()) }
@@ -97,7 +122,47 @@ class MatchModule(private val onFound: () -> Unit = {}, private val onFoundOver:
         val r = msg.optJSONObject("ready")
         apply(MatchState(true, msg.optBoolean("running"), msg.optString("phase", "None").ifEmpty { "None" },
             r?.let { Math.ceil(it.optDouble("timer", 0.0)).toInt() }, r?.optString("response"), readyState = r?.optString("state"),
-            champ = msg.optJSONObject("champ")?.let { Champ.parse(it) }, names = _state.value.names))
+            champ = msg.optJSONObject("champ")?.let { Champ.parse(it) }, names = _state.value.names, portraits = _state.value.portraits))
+        _state.value.champ?.let { prefetch(it) }
+    }
+
+    /** Ids already asked for on this link (or answered "missing"): each picture is requested once. */
+    private val asked = HashSet<Int>()
+
+    private fun portrait(msg: JSONObject) {
+        val id = msg.optInt("id").takeIf { it > 0 } ?: return
+        if (msg.optBoolean("missing")) return // the tile keeps its name
+        val png = runCatching { java.util.Base64.getDecoder().decode(msg.optString("png")) }.getOrNull() ?: return
+        if (!Portraits.validHash(msg.optString("hash")) || !Portraits.acceptable(png)) return
+        _state.update { st ->
+            val m = LinkedHashMap(st.portraits); m.remove(id); m[id] = png // re-inserting makes it the most recent
+            while (m.size > Portraits.KEEP) m.remove(m.keys.first())
+            st.copy(portraits = m)
+        }
+    }
+
+    /** Ask for the pictures this screen needs, bench and team first, then bans, then the grid; each id once per link, 40 per request. */
+    private fun prefetch(c: Champ) {
+        val s = send ?: return
+        val want = (c.bench + c.mine.map { it.second } + c.me + c.bansMine + c.bansTheirs + c.theirs + c.avail).filter { it > 0 }.distinct().filter { it !in asked }
+        want.chunked(Portraits.CHUNK).forEach { ids ->
+            asked.addAll(ids)
+            runCatching { s(JSONObject().put("type", "command").put("command", "match.portrait").put("ids", org.json.JSONArray(ids))) }
+        }
+    }
+
+    // Champion select taps. Each is one command, sent only from a tap, and only while champion select is showing; the PC checks it again against the live session.
+    fun hover(champion: Int) = champ("match.champ.hover") { put("champion", champion) }
+    fun lock() = champ("match.champ.lock") {}
+    fun swap(champion: Int) = champ("match.champ.swap") { put("champion", champion) }
+    fun reroll() = champ("match.champ.reroll") {}
+    /** op: "request" | "accept" | "decline" | "cancel" */
+    fun trade(id: Int, op: String) = champ("match.trade") { put("id", id); put("op", op) }
+    private fun champ(cmd: String, extra: JSONObject.() -> Unit) {
+        val s = send ?: return
+        if (_state.value.champ == null || _state.value.phase != "ChampSelect") return
+        _state.update { it.copy(answerError = null, answerReason = null) }
+        runCatching { s(JSONObject().put("type", "command").put("command", cmd).apply(extra)) }
     }
 
     /** Accept the ready check. Only ever called from the user's tap on the button; does nothing unless a ready check is pending. */

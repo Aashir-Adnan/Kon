@@ -1,7 +1,8 @@
 //! Read-only League of Legends watcher. Talks to the local League Client API (LCU, 127.0.0.1,
 //! credentials from the client's own `lockfile`) and READS the gameflow phase and ready-check state.
 //! The only writes it can do are accept/decline of a PENDING ready check (`League::answer`) and starting the
-//! queue from the lobby (`League::find`), each only when the phone user taps the button; never automatic.
+//! queue from the lobby (`League::find`), and in champion select (`League::champ_write`: hover/ban/pick, lock in, ARAM bench
+//! swap and reroll, teammate trades) each only when the phone user taps the button; never automatic, never retried.
 //! Riot calls the LCU "not officially supported for use with third party applications": see
 //! .claude/knowledge/riot.md.
 use std::{path::PathBuf, time::Duration};
@@ -10,8 +11,9 @@ use tokio::sync::{mpsc, watch};
 
 mod champ;
 mod lcu;
+mod portrait;
 pub mod mock;
-pub use champ::{Champ, Turn};
+pub use champ::{Champ, Trade, TradeOp, Turn, Write};
 pub use lcu::{Lockfile, Phase, Ready};
 
 /// What the phone is told. `running:false` = League client not open: a normal state, not an error.
@@ -26,12 +28,12 @@ pub struct Snapshot {
     pub names: Vec<(i64, String)>,
 }
 
-pub struct League(watch::Sender<Snapshot>, std::sync::Mutex<Option<Lockfile>>);
+pub struct League(watch::Sender<Snapshot>, std::sync::Mutex<Option<Lockfile>>, std::sync::Mutex<std::collections::HashMap<i64, Option<portrait::Portrait>>>);
 
 impl League {
     /// Start watching. `dirs` = candidate League install folders (see `candidate_dirs`).
     pub fn start(dirs: Vec<PathBuf>) -> std::sync::Arc<Self> {
-        let me = std::sync::Arc::new(Self(watch::channel(Snapshot::default()).0, Default::default()));
+        let me = std::sync::Arc::new(Self(watch::channel(Snapshot::default()).0, Default::default(), Default::default()));
         let bg = me.clone();
         tokio::spawn(async move { bg.run(dirs).await });
         me
@@ -72,6 +74,32 @@ impl League {
             Err(e) => { tracing::info!("league: match.find failed: {e}"); Err(("failed", None)) }
         }
     }
+    /// A champion-select write for a phone tap (hover/ban/pick, lock in, ARAM swap or reroll, trades). Checked against the live
+    /// session by `champ::plan` first; one call, no retry. Err = (code, the client's reason).
+    pub async fn champ_write(&self, w: Write) -> Result<(), (&'static str, Option<String>)> {
+        let s = self.snapshot();
+        let Some(c) = s.champ.as_ref().filter(|_| s.running && s.phase == Phase::ChampSelect) else {
+            tracing::info!("league: champ write not sent: running={} phase={}", s.running, s.phase.as_str());
+            return Err(("not-in-champ-select", None));
+        };
+        let (method, path, body) = champ::plan(c, &w).inspect_err(|code| tracing::info!("league: champ write {w:?} refused here: {code}")).map_err(|code| (code, None))?;
+        let Some(lf) = self.1.lock().unwrap().clone() else { return Err(("not-running", None)) };
+        match lcu::write(&lf, method, &path, body.as_deref()).await {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(why)) => Err(("refused", Some(why.chars().take(80).collect()))),
+            Err(e) => { tracing::info!("league: champ write failed: {e}"); Err(("failed", None)) }
+        }
+    }
+
+    /// The shrunk portrait of a champion, from the client's own icon (cached; None when the client has none).
+    pub async fn portrait(&self, id: i64) -> Option<portrait::Portrait> {
+        if let Some(p) = self.2.lock().unwrap().get(&id) { return p.clone() }
+        let lf = self.1.lock().unwrap().clone()?;
+        let p = lcu::fetch(&lf, &format!("/lol-game-data/assets/v1/champion-icons/{id}.png")).await.ok().flatten().and_then(|b| portrait::shrink(&b));
+        self.2.lock().unwrap().insert(id, p.clone());
+        p
+    }
+
     fn set(&self, s: Snapshot) {
         self.0.send_if_modified(|c| if *c != s { *c = s; true } else { false });
     }
@@ -107,6 +135,7 @@ impl League {
 }
 
 /// `--install-directory=...` from a League client command line (quoted or not).
+#[cfg_attr(not(windows), allow(dead_code))]
 fn install_dir(cmdline: &str) -> Option<PathBuf> {
     const FLAG: &str = "--install-directory=";
     let i = cmdline.find(FLAG)?;
@@ -137,10 +166,25 @@ fn state_msg(s: &Snapshot) -> Value {
     json!({"type":"state","running":s.running,"phase":s.phase.as_str(),"ready":ready,"champ":s.champ.as_ref().map(champ::wire)})
 }
 
-/// Phone payload `{"type":"command","command":"match.accept"|"match.decline"|"match.find"}`; anything else is ignored.
-fn parse_cmd(v: &Value) -> Option<&'static str> {
+enum Cmd { Accept, Decline, Find, Champ(Write), Portraits(Vec<i64>) }
+
+/// Phone payload `{"type":"command","command":"match.<...>"}`; anything else is ignored. Returns the command name and what it asks.
+fn parse_cmd(v: &Value) -> Option<(&'static str, Cmd)> {
     if v["type"] != "command" { return None }
-    match v["command"].as_str()? { "match.accept" => Some("match.accept"), "match.decline" => Some("match.decline"), "match.find" => Some("match.find"), _ => None }
+    let n = v["command"].as_str()?;
+    let id = |k: &str| v[k].as_i64().filter(|i| *i > 0);
+    Some(match n {
+        "match.accept" => ("match.accept", Cmd::Accept),
+        "match.decline" => ("match.decline", Cmd::Decline),
+        "match.find" => ("match.find", Cmd::Find),
+        "match.champ.hover" => ("match.champ.hover", Cmd::Champ(Write::Hover(id("champion")?))),
+        "match.champ.lock" => ("match.champ.lock", Cmd::Champ(Write::Lock)),
+        "match.champ.swap" => ("match.champ.swap", Cmd::Champ(Write::Swap(id("champion")?))),
+        "match.champ.reroll" => ("match.champ.reroll", Cmd::Champ(Write::Reroll)),
+        "match.trade" => ("match.trade", Cmd::Champ(Write::Trade(id("id")?, match v["op"].as_str()? { "request" => TradeOp::Request, "accept" => TradeOp::Accept, "decline" => TradeOp::Decline, "cancel" => TradeOp::Cancel, _ => return None }))),
+        "match.portrait" => ("match.portrait", Cmd::Portraits(v["ids"].as_array()?.iter().filter_map(Value::as_i64).filter(|i| *i > 0).take(40).collect())),
+        _ => return None,
+    })
 }
 
 /// One phone: the current state at once, then every change. Phone messages other than the three commands are ignored.
@@ -161,11 +205,17 @@ pub async fn run_session(l: std::sync::Arc<League>, mut from_phone: mpsc::Receiv
                 m = from_phone.recv() => match m {
                     None => return, // phone gone
                     // The only way anything is ever sent to the client: an explicit tap on the phone.
-                    Some(v) => if let Some(cmd) = parse_cmd(&v) {
-                        tracing::info!("league: phone command {cmd}");
-                        let done = match cmd { "match.accept" => l.answer(true).await.map_err(|c| (c, None)), "match.decline" => l.answer(false).await.map_err(|c| (c, None)), _ => l.find().await };
+                    Some(v) => if let Some((name, cmd)) = parse_cmd(&v) {
+                        tracing::info!("league: phone command {name}");
+                        if let Cmd::Portraits(ids) = cmd {
+                            // pictures travel apart from commands: a slow fetch never holds up a tap
+                            let (l, to) = (l.clone(), to_phone.clone());
+                            tokio::spawn(async move { for id in ids { let m = match l.portrait(id).await { Some(p) => p.message(id), None => json!({"type":"portrait","id":id,"missing":true}) }; if to.send(m).await.is_err() { return } } });
+                            continue;
+                        }
+                        let done = match cmd { Cmd::Accept => l.answer(true).await.map_err(|c| (c, None)), Cmd::Decline => l.answer(false).await.map_err(|c| (c, None)), Cmd::Find => l.find().await, Cmd::Champ(w) => l.champ_write(w).await, Cmd::Portraits(_) => unreachable!() };
                         let mut r = match done { Ok(()) => json!({"ok":true}), Err((code, why)) => json!({"ok":false,"code":code,"reason":why}) };
-                        r["type"] = "result".into(); r["command"] = cmd.into();
+                        r["type"] = "result".into(); r["command"] = name.into();
                         if to_phone.send(r).await.is_err() { return }
                     },
                 },
@@ -379,6 +429,89 @@ mod tests {
         // leaving champ select clears it
         lcu.set_phase("InProgress");
         until(&mut rx, |s| s.champ.is_none()).await;
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn champion_select_writes_need_a_phone_tap_and_a_matching_session() {
+        let dir = std::env::temp_dir().join(format!("kon-league-cw-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let lcu = mock::Lcu::start(&dir).await;
+        let l = League::start(vec![dir.clone()]);
+        let mut rx = l.watch();
+        let (tx, prx) = mpsc::channel(8);
+        let (otx, mut orx) = mpsc::channel(64);
+        tokio::spawn(run_session(l.clone(), prx, otx));
+        until(&mut rx, |s| s.running).await;
+        async fn result(orx: &mut mpsc::Receiver<Value>) -> Value { loop { let m = orx.recv().await.unwrap(); if m["type"] == "result" { return m } } }
+
+        // wrong phase: refused on the PC, nothing reaches the client
+        assert_eq!(l.champ_write(Write::Lock).await, Err(("not-in-champ-select", None)));
+        lcu.set_phase("ChampSelect");
+        lcu.set_champ_session(champ::tests::draft_ban());
+        until(&mut rx, |s| s.champ.as_ref().is_some_and(|c| !c.avail.is_empty())).await;
+        // a whole champ select with no phone command: no write
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(lcu.writes().is_empty());
+
+        // not available / not hovered: refused here
+        assert_eq!(l.champ_write(Write::Hover(5)).await, Err(("not-available", None)));
+        assert_eq!(l.champ_write(Write::Lock).await, Err(("nothing-hovered", None)));
+        assert!(lcu.writes().is_empty());
+
+        // the taps: hover (PATCH with the champion), then lock in once the client shows it hovered
+        tx.send(json!({"type":"command","command":"match.champ.hover","champion":103})).await.unwrap();
+        assert_eq!(result(&mut orx).await["ok"], true);
+        assert_eq!(lcu.writes(), vec![r#"PATCH /lol-champ-select/v1/session/actions/1 {"championId":103}"#.to_string()]);
+        let mut hovered = champ::tests::draft_ban();
+        hovered["actions"][0][1]["championId"] = json!(103);
+        lcu.set_champ_session(hovered);
+        until(&mut rx, |s| s.champ.as_ref().and_then(|c| c.turn.as_ref()).is_some_and(|t| t.champion == 103)).await;
+        tx.send(json!({"type":"command","command":"match.champ.lock"})).await.unwrap();
+        assert_eq!(result(&mut orx).await["ok"], true);
+        assert_eq!(lcu.writes().last().unwrap(), "POST /lol-champ-select/v1/session/actions/1/complete ");
+
+        // ARAM: bench swap, reroll and a trade, each exactly once and only for what the session shows
+        let mut a = champ::tests::aram();
+        a["trades"] = json!([{"cellId":0,"id":55,"state":"AVAILABLE"}]);
+        lcu.set_champ_session(a);
+        until(&mut rx, |s| s.champ.as_ref().is_some_and(|c| c.aram && !c.trades.is_empty())).await;
+        let n = lcu.writes().len();
+        assert_eq!(l.champ_write(Write::Swap(5)).await, Err(("not-on-bench", None)));
+        assert_eq!(l.champ_write(Write::Trade(56, TradeOp::Request)).await, Err(("no-such-trade", None)));
+        assert_eq!(lcu.writes().len(), n);
+        tx.send(json!({"type":"command","command":"match.champ.swap","champion":22})).await.unwrap();
+        assert_eq!(result(&mut orx).await["ok"], true);
+        tx.send(json!({"type":"command","command":"match.champ.reroll"})).await.unwrap();
+        assert_eq!(result(&mut orx).await["ok"], true);
+        tx.send(json!({"type":"command","command":"match.trade","id":55,"op":"request"})).await.unwrap();
+        assert_eq!(result(&mut orx).await["ok"], true);
+        assert_eq!(&lcu.writes()[n..], &[
+            "POST /lol-champ-select/v1/session/bench/swap/22 ".to_string(),
+            "POST /lol-champ-select/v1/session/my-selection/reroll ".to_string(),
+            "POST /lol-champ-select/v1/session/trades/55/request ".to_string()]);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn portraits_are_sent_on_request_small_and_missing_ones_say_so() {
+        let dir = std::env::temp_dir().join(format!("kon-league-pt-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let _lcu = mock::Lcu::start(&dir).await;
+        let l = League::start(vec![dir.clone()]);
+        let mut rx = l.watch();
+        let (tx, prx) = mpsc::channel(8);
+        let (otx, mut orx) = mpsc::channel(64);
+        tokio::spawn(run_session(l.clone(), prx, otx));
+        until(&mut rx, |s| s.running).await;
+        tx.send(json!({"type":"command","command":"match.portrait","ids":[103, 4242, -3]})).await.unwrap();
+        let mut got = vec![];
+        while got.len() < 2 { let m = orx.recv().await.unwrap(); if m["type"] == "portrait" { got.push(m) } }
+        assert_eq!((got[0]["id"].clone(), got[0]["png"].as_str().map(|p| p.len() < 22_000)), (json!(103), Some(true)));
+        assert!(got[0]["hash"].as_str().unwrap().len() == 16);
+        assert_eq!((got[1]["id"].clone(), got[1]["missing"].clone()), (json!(4242), json!(true)));
         std::fs::remove_dir_all(&dir).ok();
     }
 }

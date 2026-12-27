@@ -2251,6 +2251,7 @@ version = "0.5.10"
 dependencies = [
  "base64 0.22.1",
  "futures-util",
+ "image",
  "rustls",
  "serde_json",
  "tokio",

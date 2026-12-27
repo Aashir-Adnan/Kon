@@ -226,4 +226,12 @@
     <string name="cs_reroll">REROLL (%1$d)</string>
     <string name="cs_team">Your team</string>
     <string name="cs_bans">Bans</string>
+    <string name="cs_err_gone">That is no longer possible</string>
+    <string name="cs_swap">SWAP</string>
+    <string name="cs_cancel">CANCEL</string>
+    <string name="cs_sent">Asked</string>
+    <string name="cs_swap_wait">Asked you</string>
+    <string name="cs_incoming">%1$s wants to swap with you</string>
+    <string name="cs_accept">ACCEPT</string>
+    <string name="cs_decline">DECLINE</string>
 </resources>

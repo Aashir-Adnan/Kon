@@ -71,6 +71,53 @@ class MatchModuleTest {
         assertEquals("Ahri", m.state.value.names[103])
     }
 
+    private val png = java.util.Base64.getDecoder().decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==") // 1x1
+
+    private fun champModule(sent: MutableList<JSONObject>): MatchModule {
+        val m = MatchModule()
+        m.onReady(Ready(listOf("match"), null, "t", 1, JSONObject().put("match", JSONObject().put("status", "connected")))) { sent += it }
+        return m
+    }
+
+    @Test fun portraitsAreAskedForOnceAcceptedOnlyWhenSmallAndKeptWithinTheCap() {
+        val sent = mutableListOf<JSONObject>()
+        val m = champModule(sent)
+        val s = """{"type":"state","running":true,"phase":"ChampSelect","ready":null,"champ":{"mode":"aram","phase":"ban_pick","timer":14,"me":103,"turn":null,"mine":[[0,103],[1,51]],
+            "theirs":[],"bansMine":[],"bansTheirs":[],"bench":[11,22],"rerolls":1,"trades":[[7,1,"available"],[8,2,"received"]],"avail":[]}}"""
+        m.onMessage(JSONObject(s)); m.onMessage(JSONObject(s))
+        val asks = sent.filter { it.getString("command") == "match.portrait" }
+        assertEquals(1, asks.size)                                                 // once per id, bench first
+        assertEquals(listOf(11, 22, 103, 51), List(4) { asks[0].getJSONArray("ids").getInt(it) })
+        assertEquals(listOf("available", "received"), m.state.value.champ!!.trades.map { it.state })
+        val b64 = java.util.Base64.getEncoder().encodeToString(png)
+        m.onMessage(JSONObject("""{"type":"portrait","id":11,"hash":"0123456789abcdef","w":1,"h":1,"png":"$b64"}"""))
+        assertEquals(1, m.state.value.portraits.size)
+        m.onMessage(JSONObject("""{"type":"portrait","id":22,"hash":"zz","w":1,"h":1,"png":"$b64"}"""))              // bad hash
+        m.onMessage(JSONObject("""{"type":"portrait","id":23,"hash":"0123456789abcdef","png":"bm90IGEgcG5n"}"""))     // not a PNG
+        m.onMessage(JSONObject("""{"type":"portrait","id":24,"hash":"0123456789abcdef","png":"${java.util.Base64.getEncoder().encodeToString(ByteArray(30_000) { 1 })}"}""")) // too big
+        m.onMessage(JSONObject("""{"type":"portrait","id":25,"missing":true}"""))
+        assertEquals(setOf(11), m.state.value.portraits.keys)
+        for (i in 1..250) m.onMessage(JSONObject("""{"type":"portrait","id":${1000 + i},"hash":"0123456789abcdef","png":"$b64"}"""))
+        assertEquals(200, m.state.value.portraits.size)                            // least recently used dropped
+        assertNull(m.state.value.portraits[11])
+        m.onMessage(st(true, "InProgress")); assertTrue(m.state.value.portraits.isNotEmpty()) // pictures outlive the screen
+    }
+
+    @Test fun championSelectTapsSendOneCommandEachAndNothingOutsideChampSelect() {
+        val sent = mutableListOf<JSONObject>()
+        val m = champModule(sent)
+        m.hover(103); m.lock(); m.swap(22); m.reroll(); m.trade(7, "request")
+        assertTrue(sent.isEmpty())                                                  // lobby: nothing goes out
+        m.onMessage(JSONObject("""{"type":"state","running":true,"phase":"ChampSelect","ready":null,"champ":{"mode":"draft","phase":"ban_pick","timer":9,"me":0,"turn":{"action":3,"kind":"pick","champion":0},"mine":[],"theirs":[],"bansMine":[],"bansTheirs":[],"bench":[],"rerolls":0,"trades":[],"avail":[]}}"""))
+        sent.clear()
+        m.hover(103); m.lock(); m.swap(22); m.reroll(); m.trade(7, "request")
+        assertEquals(listOf("match.champ.hover", "match.champ.lock", "match.champ.swap", "match.champ.reroll", "match.trade"), sent.map { it.getString("command") })
+        assertEquals(103, sent[0].getInt("champion")); assertEquals(22, sent[2].getInt("champion"))
+        assertEquals(7, sent[4].getInt("id")); assertEquals("request", sent[4].getString("op"))
+        m.onMessage(JSONObject("""{"type":"result","command":"match.trade","ok":false,"code":"refused","reason":"Trade is not available"}"""))
+        assertEquals("Trade is not available", m.state.value.answerReason)         // the client's reason reaches the phone
+    }
+
     @Test fun queueClockStartsWhenTheQueueStartsAndStopsWhenItEnds() {
         val m = MatchModule()
         m.onMessage(st(true, "Lobby")); assertNull(m.state.value.queuedAt)

@@ -12,3 +12,4 @@ base64 = { workspace = true }
 tokio-tungstenite = "0.26"
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+image = { version = "0.25", default-features = false, features = ["png"] }

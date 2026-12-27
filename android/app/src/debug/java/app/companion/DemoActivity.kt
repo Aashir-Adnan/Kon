@@ -59,11 +59,13 @@ class DemoActivity : ComponentActivity() {
             ClaudeSession("3", "website", ClaudeKind.Finished, null, now - 300_000)).let { if (intent.getBooleanExtra("noclaude", false) || "hooks" in idle || "claude" in idle) emptyList() else it }, hooks = if ("hooks" in idle) "not-installed" else "installed")
         val matchDemo = when (intent.getStringExtra("match")) { // --es match closed|lobby|queue|found|accepted|game
             "closed" -> MatchState(); "lobby" -> MatchState(running = true, phase = "Lobby");
-            "cban", "cpick" -> MatchState(running = true, phase = "ChampSelect", names = mapOf(1 to "Annie", 11 to "Master Yi", 22 to "Ashe", 51 to "Caitlyn", 53 to "Blitzcrank", 64 to "Lee Sin", 103 to "Ahri", 238 to "Zed", 266 to "Aatrox", 412 to "Thresh", 99 to "Lux", 157 to "Yasuo", 222 to "Jinx", 119 to "Draven", 21 to "Miss Fortune", 54 to "Malphite", 18 to "Tristana", 17 to "Teemo", 25 to "Morgana", 32 to "Amumu"), champ = app.companion.match.Champ(phase = "ban_pick", timer = 22, me = 103,
+            "cban", "cpick" -> MatchState(running = true, phase = "ChampSelect", portraits = demoPortraits(), names = mapOf(1 to "Annie", 11 to "Master Yi", 22 to "Ashe", 51 to "Caitlyn", 53 to "Blitzcrank", 64 to "Lee Sin", 103 to "Ahri", 238 to "Zed", 266 to "Aatrox", 412 to "Thresh", 99 to "Lux", 157 to "Yasuo", 222 to "Jinx", 119 to "Draven", 21 to "Miss Fortune", 54 to "Malphite", 18 to "Tristana", 17 to "Teemo", 25 to "Morgana", 32 to "Amumu"), champ = app.companion.match.Champ(phase = "ban_pick", timer = 22, me = 103,
                 turnAction = 1, turnKind = if (intent.getStringExtra("match") == "cban") "ban" else "pick", turnChampion = 0, mine = listOf(0 to 51, 1 to 0, 2 to 103, 3 to 0, 4 to 0), bansMine = listOf(238, 157),
                 avail = listOf(1, 11, 22, 51, 53, 64, 103, 266, 412, 99, 157, 222, 119, 21, 54, 18, 17, 25, 32)))
-            "caram" -> MatchState(running = true, phase = "ChampSelect", names = mapOf(1 to "Annie", 11 to "Master Yi", 22 to "Ashe", 51 to "Caitlyn", 53 to "Blitzcrank", 64 to "Lee Sin", 103 to "Ahri", 238 to "Zed", 266 to "Aatrox", 412 to "Thresh", 99 to "Lux", 157 to "Yasuo", 222 to "Jinx", 119 to "Draven", 21 to "Miss Fortune", 54 to "Malphite", 18 to "Tristana", 17 to "Teemo", 25 to "Morgana", 32 to "Amumu"), champ = app.companion.match.Champ(aram = true, phase = "ban_pick", timer = 14, me = 103, bench = listOf(11, 22, 53, 64, 266), rerolls = 2))
-            "cteam" -> MatchState(running = true, phase = "ChampSelect", names = mapOf(1 to "Annie", 11 to "Master Yi", 22 to "Ashe", 51 to "Caitlyn", 53 to "Blitzcrank", 64 to "Lee Sin", 103 to "Ahri", 238 to "Zed", 266 to "Aatrox", 412 to "Thresh", 99 to "Lux", 157 to "Yasuo", 222 to "Jinx", 119 to "Draven", 21 to "Miss Fortune", 54 to "Malphite", 18 to "Tristana", 17 to "Teemo", 25 to "Morgana", 32 to "Amumu"), champ = app.companion.match.Champ(phase = "ban_pick", timer = 31, me = 103, mine = listOf(0 to 51, 1 to 64, 2 to 103, 3 to 412, 4 to 0), bansMine = listOf(238, 157), bansTheirs = listOf(266)))
+            "caram" -> MatchState(running = true, phase = "ChampSelect", portraits = demoPortraits(), names = mapOf(1 to "Annie", 11 to "Master Yi", 22 to "Ashe", 51 to "Caitlyn", 53 to "Blitzcrank", 64 to "Lee Sin", 103 to "Ahri", 238 to "Zed", 266 to "Aatrox", 412 to "Thresh", 99 to "Lux", 157 to "Yasuo", 222 to "Jinx", 119 to "Draven", 21 to "Miss Fortune", 54 to "Malphite", 18 to "Tristana", 17 to "Teemo", 25 to "Morgana", 32 to "Amumu"), champ = app.companion.match.Champ(aram = true, phase = "ban_pick", timer = 14, me = 103, bench = listOf(11, 22, 53, 64, 266), rerolls = 2,
+                mine = listOf(0 to 51, 1 to 64, 2 to 103, 3 to 412, 4 to 18),
+                trades = listOf(app.companion.match.Trade(1, 0, "available"), app.companion.match.Trade(2, 3, "received"), app.companion.match.Trade(3, 4, "sent"))))
+            "cteam" -> MatchState(running = true, phase = "ChampSelect", portraits = demoPortraits(), names = mapOf(1 to "Annie", 11 to "Master Yi", 22 to "Ashe", 51 to "Caitlyn", 53 to "Blitzcrank", 64 to "Lee Sin", 103 to "Ahri", 238 to "Zed", 266 to "Aatrox", 412 to "Thresh", 99 to "Lux", 157 to "Yasuo", 222 to "Jinx", 119 to "Draven", 21 to "Miss Fortune", 54 to "Malphite", 18 to "Tristana", 17 to "Teemo", 25 to "Morgana", 32 to "Amumu"), champ = app.companion.match.Champ(phase = "ban_pick", timer = 31, me = 103, mine = listOf(0 to 51, 1 to 64, 2 to 103, 3 to 412, 4 to 0), bansMine = listOf(238, 157), bansTheirs = listOf(266)))
              "champ" -> MatchState(running = true, phase = "ChampSelect"); "queue" -> MatchState(running = true, phase = "Matchmaking", queuedAt = System.currentTimeMillis() - 83_000); "game" -> MatchState(running = true, phase = "InProgress")
             "accepted" -> MatchState(running = true, phase = "ReadyCheck", timer = 6, response = "Accepted", readyState = "InProgress")
             else -> MatchState(running = true, phase = "ReadyCheck", timer = 8, response = "None", readyState = "InProgress")
@@ -79,7 +81,7 @@ class DemoActivity : ComponentActivity() {
                     setPage = { id, on -> hit("garage:page"); off = if (on) off - id else off + id }, credits = { hit("garage:credits") }),
                 claude = claude, claudeActions = ClaudeActions(installHooks = { hit("claude:hooks") }),
                 launch = launch, launchActions = LaunchActions(icon = { id -> demoIcon(id) }, run = { hit("launch:run") }, offers = { hit("launch:add") }, remove = { hit("launch:remove") }),
-                match = matchDemo, matchActions = MatchActions(accept = { hit("league:accept") }, decline = { hit("league:decline") }, find = { hit("league:find") }, champ = app.companion.ui.ChampActions({ hit("league:hover") }, { hit("league:lock") }, { hit("league:swap") }, { hit("league:reroll") })))
+                match = matchDemo, matchActions = MatchActions(accept = { hit("league:accept") }, decline = { hit("league:decline") }, find = { hit("league:find") }, champ = app.companion.ui.ChampActions({ hit("league:hover") }, { hit("league:lock") }, { hit("league:swap") }, { hit("league:reroll") }, { id, op -> hit("league:trade:$id:$op") })))
             val tagged = HomePages // HomeScreen tags each page with its id
             CompanionTheme { Surface(Modifier.semantics { testTagsAsResourceId = true }, color = Deck.bg) { Box(Modifier.fillMaxSize()) {
                 HomeScreen(host, enabledPages(tagged, off), intent.getIntExtra("page", 0))
@@ -99,4 +101,14 @@ private fun demoIcon(id: String): Bitmap? {
     c.drawRoundRect(2f, 2f, 62f, 62f, 16f, 16f, android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = bg })
     c.drawText(letter, 32f, 45f, android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE; textSize = 36f; textAlign = android.graphics.Paint.Align.CENTER; isFakeBoldText = true })
     return bmp
+}
+
+/** Fake portraits for the preview: a coloured tile with the id's initial, as real PNG bytes through the same decode path. */
+private fun demoPortraits(): Map<Int, ByteArray> = (1..500).filter { it in setOf(1, 11, 22, 51, 53, 64, 103, 238, 266, 412, 99, 157, 222, 119, 21, 54, 18, 17, 25, 32) }.associateWith { id ->
+    val b = android.graphics.Bitmap.createBitmap(48, 48, android.graphics.Bitmap.Config.ARGB_8888)
+    val c = android.graphics.Canvas(b)
+    c.drawColor(android.graphics.Color.HSVToColor(floatArrayOf((id * 47 % 360).toFloat(), .45f, .55f)))
+    c.drawCircle(24f, 20f, 11f, android.graphics.Paint().apply { color = 0x66FFFFFF })
+    c.drawRect(8f, 34f, 40f, 48f, android.graphics.Paint().apply { color = 0x55000000 })
+    java.io.ByteArrayOutputStream().also { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
 }

@@ -1,5 +1,7 @@
 package app.companion.ui
 
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -14,6 +16,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -30,7 +35,7 @@ import app.companion.match.Champ
 import app.companion.match.MatchState
 
 /** What a tap in champion select does. Each is one command to the PC, only on a tap. Null in [MatchActions] = view only. */
-class ChampActions(val hover: (Int) -> Unit = {}, val lock: () -> Unit = {}, val swap: (Int) -> Unit = {}, val reroll: () -> Unit = {})
+class ChampActions(val hover: (Int) -> Unit = {}, val lock: () -> Unit = {}, val swap: (Int) -> Unit = {}, val reroll: () -> Unit = {}, val trade: (Int, String) -> Unit = { _, _ -> })
 
 private fun name(m: MatchState, id: Int) = if (id <= 0) "—" else m.names[id] ?: "#$id"
 
@@ -56,6 +61,8 @@ fun ChampSelect(m: MatchState, c: Champ, a: ChampActions?, active: Boolean, glow
                     Text(stringResource(titleOf(c)), color = Cream, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 15.sp,
                         letterSpacing = 1.sp, maxLines = 2, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp, start = 24.dp, end = 24.dp))
                     PopupSub(mmss(c.timer))
+                    m.answerError?.let { e -> Text(m.answerReason ?: stringResource(if (e == "failed") R.string.lg_err_fail else R.string.cs_err_gone), color = Color(0xFFFFB4A8), fontSize = 11.sp, maxLines = 2, textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(top = 4.dp, start = 28.dp, end = 28.dp)) }
                 }
             }
             Column(Modifier.weight(1f).fillMaxHeight().border(2.dp, Gold, RoundedCornerShape(6.dp)).background(Navy2, RoundedCornerShape(6.dp)).padding(10.dp)) {
@@ -78,12 +85,20 @@ private fun titleOf(c: Champ) = when {
     else -> R.string.lg_champ_t
 }
 
+/** A champion: the portrait when we have it (name only as a tiny caption and for accessibility), else the name. */
 @Composable
-private fun Tile(label: String, modifier: Modifier = Modifier, selected: Boolean = false, dim: Boolean = false, onTap: (() -> Unit)? = null) {
-    val m = if (onTap != null) modifier.semantics { role = Role.Button }.pressable(onTap = onTap) else modifier
-    Box(m.alpha(if (dim) .4f else 1f).background(if (selected) Teal else Navy, RoundedCornerShape(4.dp))
-        .border(if (selected) 2.dp else 1.dp, if (selected) Gold else GoldDk, RoundedCornerShape(4.dp)).padding(4.dp), Alignment.Center) {
-        Text(label, color = Cream, fontSize = 11.sp, maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
+private fun Tile(m: MatchState, id: Int, modifier: Modifier = Modifier, selected: Boolean = false, dim: Boolean = false, onTap: (() -> Unit)? = null, badge: @Composable (BoxScope.() -> Unit)? = null) {
+    val nm = name(m, id)
+    val img = remember(m.portraits[id]) { m.portraits[id]?.let { b -> runCatching { BitmapFactory.decodeByteArray(b, 0, b.size)?.asImageBitmap() }.getOrNull() } }
+    val tap = if (onTap != null) modifier.pressable(onTap = onTap) else modifier
+    Box(tap.semantics(mergeDescendants = true) { contentDescription = nm; if (onTap != null) role = Role.Button }
+        .alpha(if (dim) .4f else 1f).background(if (selected) Teal else Navy, RoundedCornerShape(4.dp))
+        .border(if (selected) 2.dp else 1.dp, if (selected) Gold else GoldDk, RoundedCornerShape(4.dp)).padding(2.dp), Alignment.Center) {
+        if (img != null) {
+            Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+            Text(nm, color = Cream, fontSize = 8.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.align(Alignment.BottomCenter).background(Color(0xAA000000)).fillMaxWidth(), textAlign = TextAlign.Center)
+        } else Text(nm, color = Cream, fontSize = 11.sp, maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
+        badge?.invoke(this)
     }
 }
 
@@ -92,15 +107,16 @@ private fun Grid(m: MatchState, c: Champ, a: ChampActions?) {
     var q by remember { mutableStateOf("") }
     var picked by remember(c.turnAction) { mutableIntStateOf(c.turnChampion) }
     val shown = remember(c.avail, q, m.names) { c.avail.map { it to name(m, it) }.filter { q.isBlank() || it.second.contains(q.trim(), true) }.sortedBy { it.second } }
+    LaunchedEffect(c.turnChampion) { if (c.turnChampion > 0) picked = c.turnChampion } // the client's own hover wins
     Row(Modifier.padding(end = 60.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { // clear of the battery chip
         BasicTextField(q, { q = it }, Modifier.weight(1f).height(32.dp).border(1.dp, GoldDk, RoundedCornerShape(4.dp)).padding(horizontal = 8.dp, vertical = 6.dp),
             singleLine = true, textStyle = androidx.compose.ui.text.TextStyle(color = Cream, fontSize = 13.sp), cursorBrush = SolidColor(Gold),
             decorationBox = { f -> if (q.isEmpty()) Text(stringResource(R.string.cs_search), color = Color(0xFF7A8794), fontSize = 13.sp); f() })
         if (a != null) GoldButton(stringResource(if (c.turnKind == "ban") R.string.cs_ban else R.string.cs_lock), { a.lock() }, Modifier.widthIn(min = 120.dp).height(32.dp).alpha(if (picked > 0) 1f else .4f))
     }
-    LazyVerticalGrid(GridCells.Adaptive(84.dp), Modifier.fillMaxSize().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        items(shown, key = { it.first }) { (id, n) ->
-            Tile(n, Modifier.height(48.dp), selected = id == picked, onTap = a?.let { { picked = id; it.hover(id) } })
+    LazyVerticalGrid(GridCells.Adaptive(64.dp), Modifier.fillMaxSize().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        items(shown, key = { it.first }) { (id, _) ->
+            Tile(m, id, Modifier.aspectRatio(1f), selected = id == picked, onTap = a?.let { { picked = id; it.hover(id) } })
         }
     }
 }
@@ -108,21 +124,57 @@ private fun Grid(m: MatchState, c: Champ, a: ChampActions?) {
 @Composable
 private fun Aram(m: MatchState, c: Champ, a: ChampActions?) {
     Row(Modifier.padding(end = 60.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Tile(name(m, c.me), Modifier.size(width = 120.dp, height = 64.dp), selected = true)
-        Text(stringResource(R.string.cs_yours), color = Color(0xFF9AA4B0), fontSize = 12.sp, modifier = Modifier.weight(1f))
+        Tile(m, c.me, Modifier.size(72.dp), selected = true)
+        Column(Modifier.weight(1f)) {
+            Text(name(m, c.me), color = Cream, fontSize = 14.sp, fontFamily = FontFamily.Serif)
+            Text(stringResource(R.string.cs_yours), color = Color(0xFF9AA4B0), fontSize = 11.sp)
+        }
         if (a != null && c.rerolls > 0) GoldButton(stringResource(R.string.cs_reroll, c.rerolls), { a.reroll() }, Modifier.widthIn(min = 130.dp).height(36.dp))
     }
-    Text(stringResource(R.string.cs_bench), color = Color(0xFF9AA4B0), fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
-    LazyVerticalGrid(GridCells.Adaptive(84.dp), Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        items(c.bench, key = { it }) { id -> Tile(name(m, id), Modifier.height(48.dp), onTap = a?.let { { it.swap(id) } }) }
+    Trades(m, c, a)
+    Text(stringResource(R.string.cs_bench), color = Color(0xFF9AA4B0), fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
+    LazyVerticalGrid(GridCells.Adaptive(64.dp), Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        items(c.bench, key = { it }) { id -> Tile(m, id, Modifier.aspectRatio(1f), onTap = a?.let { { it.swap(id) } }) }
     }
     if (c.bench.isEmpty()) Text(stringResource(R.string.cs_bench_empty), color = Color(0xFF9AA4B0), fontSize = 12.sp)
+}
+
+/** My teammates, each with a swap control when the client offers a trade with them; a request they sent me shows Accept / Decline. */
+@Composable
+private fun Trades(m: MatchState, c: Champ, a: ChampActions?) {
+    val mates = c.mine.filter { it.first != c.mine.firstOrNull { p -> p.second == c.me }?.first }
+    if (mates.isEmpty() && c.trades.isEmpty()) return
+    Text(stringResource(R.string.cs_team), color = Color(0xFF9AA4B0), fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
+    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp)) {
+        mates.forEach { (cell, id) ->
+            val t = c.trades.firstOrNull { it.cell == cell && it.state in setOf("available", "sent", "received") }
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Tile(m, id, Modifier.size(56.dp), selected = t?.state == "received")
+                if (t != null && a != null) {
+                    val (label, op) = when (t.state) { "available" -> R.string.cs_swap to "request"; "sent" -> R.string.cs_cancel to "cancel"; else -> R.string.cs_swap_wait to "" }
+                    if (op.isNotEmpty()) Text(stringResource(label), color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 3.dp).semantics { role = Role.Button }
+                        .pressable(onTap = { a.trade(t.id, op) }).border(1.dp, GoldDk, RoundedCornerShape(3.dp)).padding(horizontal = 8.dp, vertical = 3.dp))
+                    else Text(stringResource(label), color = Color(0xFF9AA4B0), fontSize = 10.sp)
+                } else if (t?.state == "sent") Text(stringResource(R.string.cs_sent), color = Color(0xFF9AA4B0), fontSize = 10.sp)
+            }
+        }
+    }
+    c.trades.firstOrNull { it.state == "received" }?.let { t ->
+        val who = c.mine.firstOrNull { it.first == t.cell }?.second ?: 0
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp).background(Teal, RoundedCornerShape(4.dp)).border(1.dp, Gold, RoundedCornerShape(4.dp)).padding(6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.cs_incoming, name(m, who)), color = Cream, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            if (a != null) {
+                GoldButton(stringResource(R.string.cs_accept), { a.trade(t.id, "accept") }, Modifier.widthIn(min = 120.dp).height(30.dp))
+                GoldButton(stringResource(R.string.cs_decline), { a.trade(t.id, "decline") }, Modifier.widthIn(min = 120.dp).height(30.dp))
+            }
+        }
+    }
 }
 
 @Composable
 private fun Team(m: MatchState, c: Champ) {
     Text(stringResource(R.string.cs_team), color = Color(0xFF9AA4B0), fontSize = 12.sp, modifier = Modifier.padding(bottom = 6.dp))
-    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp)) { c.mine.forEach { (_, id) -> Tile(name(m, id), Modifier.weight(1f).height(56.dp), selected = id == c.me && id > 0) } }
+    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp)) { c.mine.forEach { (_, id) -> Tile(m, id, Modifier.weight(1f).aspectRatio(1f), selected = id == c.me && id > 0) } }
     Text(stringResource(R.string.cs_bans), color = Color(0xFF9AA4B0), fontSize = 12.sp, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
-    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp)) { (c.bansMine + c.bansTheirs).take(10).forEach { id -> Tile(name(m, id), Modifier.weight(1f).height(40.dp), dim = true) } }
+    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp)) { (c.bansMine + c.bansTheirs).take(10).forEach { id -> Tile(m, id, Modifier.weight(1f).aspectRatio(1f), dim = true) } }
 }

@@ -57,7 +57,7 @@ import app.companion.scenery.*
 import app.companion.ui.theme.Tokens
 
 class MatchActions(val accept: () -> Unit = {}, val decline: () -> Unit = {}, val find: () -> Unit = {}, val champ: ChampActions? = null) {
-    constructor(m: MatchModule) : this(m::accept, m::decline, m::find)
+    constructor(m: MatchModule) : this(m::accept, m::decline, m::find, ChampActions(m::hover, m::lock, m::swap, m::reroll, m::trade))
 }
 
 enum class Tone { Dim, Calm, Queue, Alert, Ok }
