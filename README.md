@@ -12,7 +12,7 @@
   <img alt="Linux" src="https://img.shields.io/badge/Linux-AppImage-FCC624?logo=linux&logoColor=black">
 </p>
 
-**Kön** turns your phone into a desk companion for your Windows PC. Today that means a physical-style pad deck for the [Sound Deck Studio](https://github.com/MaksimPeterburgskiy/sounddeck-studio) soundboard, a now-playing page for whatever your PC is playing (Spotify included), and a settings "garage". Install the phone app and the desktop companion, scan one QR code to pair, and swipe between pages. After pairing, the phone reconnects over Bluetooth by itself.
+**Kön** turns your phone into a desk companion for your Windows PC. Each page is its own little scene you swipe between: a pad deck for the [Sound Deck Studio](https://github.com/MaksimPeterburgskiy/sounddeck-studio) soundboard, a now-playing page with PC volume, a Claude Code monitor, an app launcher, League of Legends queue alerts, an always-on clock, and a settings "garage". Install the phone app and the desktop companion, scan one QR code to pair, and the phone reconnects by itself over Wi-Fi (same network) or Bluetooth. The phone app is landscape only.
 
 > Kön is an independent companion project. It is **not affiliated with or endorsed by** Sound Deck Studio or its author.
 
@@ -38,7 +38,7 @@ There is no Mac build. On Android you may need to allow installing from your bro
 
 1. **Start Sound Deck Studio** and turn on *External control* in its settings, then open Kön on the PC. A first-run guide walks you through it.
 2. **Scan the QR** shown by Kön on the PC with the Kön phone app (one time).
-3. **Press a pad.** The phone connects over Bluetooth and the sound plays on the PC.
+3. **Press a pad.** The phone connects (Wi-Fi first, Bluetooth as the fallback) and the sound plays on the PC. Sound Deck Studio is optional: every other page works without it.
 
 ## Screenshots
 
@@ -59,7 +59,7 @@ Desktop: first-run guide, pairing with the connection checklist, and waiting for
   <img src="docs/readme/desktop-home.png" alt="Desktop: connection checklist, waiting for a phone" width="190">
 </p>
 
-<sub>The phone's soundboard, now-playing and garage shots are from a real device on an early build of the scenery pages, so small details may differ in the current release.</sub>
+<sub>These screenshots are from earlier builds. Since then every page got its own scene, the phone went landscape-only, and the pages below were added, so details differ in the current release.</sub>
 
 ## What works today
 
@@ -69,31 +69,33 @@ Swipe between pages on the phone:
 |---|---|
 | <img src="docs/readme/icons/soundboard.svg" width="22" alt=""> | **Soundboard.** Your Sound Deck Studio boards as tabs, each sound a pad. |
 | <img src="docs/readme/icons/volume.svg" width="22" alt=""> | **Now playing.** Song, cover, previous / play / next and PC volume, read through Windows media controls (so it follows Spotify or anything else that reports there). The backlight follows the cover colour. Volume here is the PC volume. |
-| <img src="docs/readme/icons/lock.svg" width="22" alt=""> | **Garage.** Connection info, pairing, guide and forgetting a phone. |
+| <img src="docs/readme/icons/lock.svg" width="22" alt=""> | **Garage.** Connection info, pairing, guide, forgetting a phone, a page board to switch pages on or off, and a diagnostics screen. |
 | <img src="docs/readme/icons/pair.svg" width="22" alt=""> | **One-scan pairing.** A single QR code, once; every connection is authenticated with a shared secret that never crosses the wire. |
-| <img src="docs/readme/icons/bluetooth.svg" width="22" alt=""> | **Bluetooth link** with automatic reconnect and a live connection checklist (tap a step to see what it means). |
+| <img src="docs/readme/icons/bluetooth.svg" width="22" alt=""> | **Wi-Fi and Bluetooth links.** Wi-Fi works on the same local network and is encrypted (AES-256-GCM); Bluetooth is the fallback. A chip shows which one is live, with a live connection checklist (tap a step to see what it means). |
 | <img src="docs/readme/icons/download.svg" width="22" alt=""> | **Auto-updates** on both apps, as a non-blocking pop-up. |
+
+More pages:
+
+- **Claude Code monitor:** see what Claude Code is doing on the PC, with notifications. Prompts and file contents never go to the phone.
+- **Launcher:** Discord, your browser of choice and Spotify in one tap, with the real app icons from your PC, an Edit tile to change the list, and joining a Spotify Jam from an invite link. The phone sends only ids, never paths or commands.
+- **Clock:** an always-on analog clock face with the day and date.
+- **League of Legends:** shows the queue state (lobby, queue, champion select, in game). On a match found it offers Accept and Decline, only when you tap them. **Known issues:** the client is sometimes shown as "sleeping" when it is open, and the Accept button is missing on a match found; both are being fixed.
 
 ## In development
 
-Not released yet. These live on unreleased branches, with no dates promised:
+Not released yet, no dates promised:
 
-- Landscape-only phone app, with a page board in the garage to enable or disable each page
-- Always-on clock page
-- Claude Code monitor: see what Claude Code is doing on the PC, with notifications
-- Fast launcher: Discord, your browser of choice and Spotify in one tap, and opening a Spotify Jam invite link
 - Instant clip button using OBS's replay buffer
-- League of Legends match-found alerts, with Accept from the phone
-- A uniform "layered parallax scenery" art style across pages
+- A League match-found screen that looks like the game's own, with a working Accept button
 
 **Limits, stated plainly**
-- Windows is the target. USB is **not working yet** (Bluetooth is the only link).
+- Windows is the target. USB is **not working yet** (Wi-Fi and Bluetooth are the links). Wi-Fi only works on your local network, never over the internet.
 - Spotify Jams can only be *joined* through an invite link: Spotify offers no way to create, name, start or stop a Jam from outside.
 - Valorant match alerts are not supported. League's Accept will only ever happen when you tap it, never automatically.
 
 ## How it works
 
-The desktop companion sits next to Sound Deck Studio and talks to it through its documented External control API on `127.0.0.1`. The phone talks to the companion over a small framed-JSON protocol on Bluetooth. Pad presses go phone → companion → Sound Deck Studio, and playback state comes back the same way. The now-playing page uses a separate `media` module on the PC, which reads and controls Windows media sessions and the system volume. Details: [docs/protocol.md](docs/protocol.md).
+The desktop companion sits next to Sound Deck Studio and talks to it through its documented External control API on `127.0.0.1`. The phone talks to the companion over a small framed-JSON protocol on Wi-Fi (encrypted) or Bluetooth. Pad presses go phone → companion → Sound Deck Studio, and playback state comes back the same way. The now-playing page uses a separate `media` module on the PC, which reads and controls Windows media sessions and the system volume. Details: [docs/protocol.md](docs/protocol.md).
 
 ## Updates
 
@@ -101,17 +103,17 @@ Both apps check this repository's GitHub Releases at start and every few hours. 
 
 ## Requirements
 
-- [Sound Deck Studio](https://github.com/MaksimPeterburgskiy/sounddeck-studio) on **Windows**, with External control enabled
-- The Kön desktop app on the same PC
-- An **Android 8+** phone with Bluetooth
-- A PC with Bluetooth
+- The Kön desktop app on your **Windows** PC
+- [Sound Deck Studio](https://github.com/MaksimPeterburgskiy/sounddeck-studio) with External control enabled, for the soundboard page
+- An **Android 8+** phone, on the same Wi-Fi network as the PC or with Bluetooth
+- Sound Deck Studio only for the soundboard page
 
 ## Troubleshooting
 
 - **What the PC needs:** Sound Deck Studio running with *Settings ▸ External control* on, for the soundboard page. Kön finds it through the `external-control.json` file Studio writes in `%APPDATA%\sounddeck-studio` and talks to it on `127.0.0.1` at the port given there. For the media page, a player that shows in Windows' media overlay (Spotify, a browser tab playing…); with nothing playing, play/next have nothing to control. The desktop app shows the status of both on its home screen.
 - **Pads don't appear / "Sound Deck Studio not running":** start it and make sure *External control* is on in its settings.
 - **A pad or media button does nothing:** the phone now says why in a short notice ("Sound Deck Studio is not running", "External control is off", "Nothing is playing on the PC", "The PC did not answer"). On the PC, the phone's row shows the last command and how it ended, and the log (*Open log folder*) has one line per command: `command sounddeck sound.press: ok` or `...: unavailable`. If the phone sent something but the PC log has no `command` line for it, the command never reached the PC: send that log file along with a bug report.
-- **Phone won't connect:** check Bluetooth is on for both devices and the phone is paired with this PC in Kön. Use *Forget* on the desktop and pair again if needed.
+- **Phone won't connect:** the phone chip says whether it is on Wi-Fi or Bluetooth, or "Link lost, reconnecting". For Wi-Fi both devices must be on the same network (Windows may ask to allow Kön through the firewall). For Bluetooth check it is on for both devices. The garage's diagnostics screen lists what each link tried. Make sure the phone is paired with this PC in Kön. Use *Forget* on the desktop and pair again if needed.
 - **Update fails to install on Android:** allow "install unknown apps" for the app that downloaded it, then retry.
 
 ## Development
