@@ -7,6 +7,7 @@ import android.os.Build
 import android.util.Log
 import app.companion.transport.BtErrors
 import app.companion.proto.AuthFailed
+import app.companion.proto.CmdFail
 import app.companion.proto.Outbox
 import app.companion.proto.Module
 import app.companion.proto.Ready
@@ -28,7 +29,10 @@ import app.companion.transport.TcpTransport
 import app.companion.transport.Transport
 import app.companion.transport.UsbAccessoryTransport
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 
 sealed interface LinkState {
@@ -49,8 +53,11 @@ sealed interface LinkState {
 class ConnectionManager(private val ctx: Context, private val store: PairingStore,
                         private val lan: LanEnv = AndroidLan(ctx),
                         private val graceMs: Long = 4000, private val failbackMs: Long = 8000) {
-    val soundDeck = SoundDeckModule()
-    val media = MediaModule()
+    private val _fails = MutableSharedFlow<CmdFail>(extraBufferCapacity = 8, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    /** Commands that had no effect (refused, unanswered, no link): the UI shows each as a short notice. */
+    val fails: SharedFlow<CmdFail> = _fails
+    val soundDeck = SoundDeckModule { _fails.tryEmit(it) }
+    val media = MediaModule(onFail = { _fails.tryEmit(it) })
     val claudeNotifier = ClaudeNotifier(ctx)
     val claude = ClaudeModule(onAlert = { claudeNotifier.show(it) })
     val launch = LaunchModule()
@@ -71,7 +78,9 @@ class ConnectionManager(private val ctx: Context, private val store: PairingStor
 
     private val runner = RestartableJob(scope) { loop() }
 
-    fun start() = runner.startIfIdle()
+    fun start() { runner.startIfIdle(); sweeper.startIfIdle() }
+
+    private val sweeper = RestartableJob(scope) { while (true) { delay(500); soundDeck.tracker.sweep(); media.tracker.sweep() } }
 
     /** Call after saving a new pairing (or clearing it). */
     fun restart() { runner.restart(); session?.close(); endLink(); _state.value = if (store.load() == null) LinkState.NotPaired else LinkState.Connecting("...") }

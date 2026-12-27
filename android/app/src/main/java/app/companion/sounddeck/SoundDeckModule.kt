@@ -5,6 +5,8 @@ import android.graphics.BitmapFactory
 import app.companion.proto.Module
 import app.companion.proto.Ready
 import app.companion.proto.B64
+import app.companion.proto.CmdFail
+import app.companion.proto.Tracker
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -29,8 +31,9 @@ data class DeckState(
 ) { val active get() = boards.firstOrNull { it.id == activeBoardId } ?: boards.firstOrNull() }
 
 /** SoundDeck module: a thin client of the Sound Deck Studio External control API v1, passed through the companion. */
-class SoundDeckModule : Module {
+class SoundDeckModule(onFail: (CmdFail) -> Unit = {}) : Module {
     override val name = "sounddeck"
+    val tracker = Tracker(name, onFail)
     private val _state = MutableStateFlow(DeckState())
     val state: StateFlow<DeckState> = _state
 
@@ -38,7 +41,6 @@ class SoundDeckModule : Module {
     private val rng = SecureRandom()
     private var seq = 0
     private val presses = ConcurrentHashMap<String, MutableList<String>>() // soundId -> open pressIds
-    private val pending = ConcurrentHashMap<String, (JSONObject) -> Unit>()
     private val imageRequested = HashSet<String>()
 
     override fun onReady(ready: Ready, send: (JSONObject) -> Unit) {
@@ -47,7 +49,7 @@ class SoundDeckModule : Module {
     }
 
     override fun onDisconnected() {
-        send = null; presses.clear(); pending.clear(); imageRequested.clear()
+        send = null; presses.clear(); tracker.clear(); imageRequested.clear()
         _state.update { it.copy(voices = emptyList()) }
     }
 
@@ -60,7 +62,7 @@ class SoundDeckModule : Module {
                 st.optJSONObject("volumes")?.let(::applyVolumes)
             }
             "status" -> _state.update { it.copy(status = msg.optString("status", it.status)) }
-            "result" -> pending.remove(msg.optString("id"))?.invoke(msg)
+            "result" -> tracker.result(msg)
             "event" -> {
                 val d = msg.opt("data")
                 when (msg.optString("event")) {
@@ -94,7 +96,7 @@ class SoundDeckModule : Module {
     private fun requestImages() {
         val b = _state.value.active ?: return
         for (s in b.sounds) if (s.hasImage && imageRequested.add(s.id)) {
-            command("sound.image", JSONObject().put("soundId", s.id)) { r ->
+            command("sound.image", JSONObject().put("soundId", s.id), quiet = true) { r ->
                 val data = r.optJSONObject("data")?.optString("image", "").orEmpty().substringAfter("base64,", "")
                 if (data.isNotEmpty()) runCatching {
                     val bytes = android.util.Base64.decode(data, android.util.Base64.DEFAULT)
@@ -104,10 +106,11 @@ class SoundDeckModule : Module {
         }
     }
 
-    private fun command(cmd: String, args: JSONObject = JSONObject(), onResult: ((JSONObject) -> Unit)? = null) {
-        val s = send ?: return
+    /** [quiet]: a failure is not shown (background fetches; a release after a failed press). */
+    private fun command(cmd: String, args: JSONObject = JSONObject(), quiet: Boolean = false, onResult: ((JSONObject) -> Unit)? = null) {
+        val s = send ?: return tracker.noLink(cmd, quiet)
         val id = "c${++seq}"
-        if (onResult != null) pending[id] = onResult
+        tracker.sent(id, cmd, quiet, onResult)
         runCatching { s(JSONObject().put("type", "command").put("id", id).put("command", cmd).put("args", args)) }
     }
 
@@ -120,7 +123,7 @@ class SoundDeckModule : Module {
 
     fun release(soundId: String) {
         val pid = presses[soundId]?.removeLastOrNull() ?: return
-        command("sound.release", JSONObject().put("pressId", pid))
+        command("sound.release", JSONObject().put("pressId", pid), quiet = true)
     }
 
     fun activateBoard(id: String) { _state.update { it.copy(activeBoardId = id) }; command("board.activate", JSONObject().put("boardId", id)); requestImages() }

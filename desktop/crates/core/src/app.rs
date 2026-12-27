@@ -20,6 +20,8 @@ pub struct Config {
     pub dev_tcp: Option<u16>,
     /// Wi-Fi (LAN) listener + DNS-SD advert on this preferred port (protocol::LAN_PORT); None = off.
     pub lan: Option<u16>,
+    /// Replaces the media backend (tests: a slow or failing one). None = mock or the OS backend.
+    pub media: Option<Arc<dyn media::Backend>>,
 }
 impl Config {
     pub fn default_data_dir() -> PathBuf {
@@ -36,6 +38,18 @@ pub struct PhoneView {
     pub connected: bool,
     /// transport of the newest live session ("wifi" | "bluetooth" | ...), None when not connected
     pub via: Option<&'static str>,
+    /// the newest command this phone sent and how it ended (shown on the phone row)
+    pub last_command: Option<LastCommand>,
+}
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct LastCommand {
+    pub module: String,
+    pub command: String,
+    pub ok: bool,
+    /// error code when !ok ("unavailable", "no-media-session", "busy", "no-result", ...)
+    pub code: Option<String>,
+    pub at_ms: u64,
 }
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -74,6 +88,8 @@ pub struct UiState {
     pub mock: bool,
     /// "connected" | "disabled" | "not-running"
     pub sounddeck: String,
+    /// "connected" (Windows media controls) | "unavailable" (not Windows)
+    pub media: String,
     pub phones: Vec<PhoneView>,
     pub transports: Vec<TransportView>,
     /// count of pad presses seen from phones (the first-run guide waits for it to grow)
@@ -119,6 +135,7 @@ pub struct Companion {
     pub(crate) pending: std::sync::atomic::AtomicUsize,
     /// recent command `mid`s per phone (shared by all its sessions, so a replay after a switch runs once)
     seen: Mutex<HashMap<String, VecDeque<String>>>,
+    last_command: Mutex<HashMap<String, LastCommand>>,
     firewall: Mutex<Firewall>,
 }
 
@@ -131,7 +148,7 @@ impl Companion {
         };
         let mut registry = Registry::default();
         registry.add(SoundDeckModule::new(sounddeck::SoundDeck::new(source, &cfg.version)));
-        registry.add(MediaModule::new(if cfg.mock { media::mock::Mock::new().0 } else { media::default_backend() }));
+        registry.add(MediaModule::new(cfg.media.unwrap_or_else(|| if cfg.mock { media::mock::Mock::new().0 } else { media::default_backend() })));
         std::fs::create_dir_all(&cfg.data_dir)?;
         let claude = ClaudeCtl::start(&cfg.data_dir).await;
         registry.add(Arc::new(ClaudeModule(claude.clone())));
@@ -163,6 +180,7 @@ impl Companion {
             lockout: Default::default(),
             pending: Default::default(),
             seen: Default::default(),
+            last_command: Default::default(),
             firewall: Mutex::new(if cfg!(windows) { Firewall::Unknown } else { Firewall::NotApplicable }),
         });
         for m in me.registry.all() {
@@ -278,6 +296,18 @@ impl Companion {
             self.notify();
         }
     }
+    /// One log line per phone command and its outcome (never the payload), and the phone row's last command.
+    pub(crate) fn command_done(&self, phone: &str, transport: &'static str, module: &str, command: &str, code: Option<&str>) {
+        // a slider drag / image fetch sends dozens: their successes would push everything else out of the 30-line log
+        if code.is_none() && matches!(command, "media.volume" | "sound.image") {
+            return;
+        }
+        self.event(transport, &format!("command {module} {command}: {}", code.unwrap_or("ok")));
+        let at_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+        let v = LastCommand { module: module.into(), command: command.into(), ok: code.is_none(), code: code.map(Into::into), at_ms };
+        self.last_command.lock().unwrap().insert(phone.into(), v);
+        self.notify();
+    }
     pub(crate) fn note_press(&self) {
         self.presses.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.notify();
@@ -305,6 +335,7 @@ impl Companion {
 
     pub fn state(&self) -> UiState {
         let c = self.connected.lock().unwrap();
+        let last = self.last_command.lock().unwrap();
         UiState {
             presses: self.presses.load(std::sync::atomic::Ordering::Relaxed),
             claude: self.claude.view(),
@@ -313,13 +344,14 @@ impl Companion {
             pc_name: self.pc_name.clone(),
             mock: self.mock,
             sounddeck: self.registry.get("sounddeck").map(|m| m.status().to_string()).unwrap_or_default(),
+            media: self.registry.get("media").map(|m| m.status().to_string()).unwrap_or_default(),
             phones: self
                 .store
                 .confirmed()
                 .into_iter()
                 .map(|p| {
                     let via = c.get(&p.id).and_then(|v| v.last().copied());
-                    PhoneView { connected: via.is_some(), via, id: p.id, label: p.label, last_seen_ms: p.last_seen_ms }
+                    PhoneView { connected: via.is_some(), via, last_command: last.get(&p.id).cloned(), id: p.id, label: p.label, last_seen_ms: p.last_seen_ms }
                 })
                 .collect(),
             transports: {

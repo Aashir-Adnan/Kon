@@ -46,8 +46,9 @@ pub trait Backend: Send + Sync {
     /// False when this OS cannot provide media info at all (module status "unavailable").
     fn supported(&self) -> bool;
     async fn snapshot(&self) -> Snapshot;
-    async fn command(&self, c: Cmd);
-    async fn set_volume(&self, v: f32);
+    /// Err = a short code for the phone ("no-media-session", "failed").
+    async fn command(&self, c: Cmd) -> Result<(), &'static str>;
+    async fn set_volume(&self, v: f32) -> Result<(), &'static str>;
 }
 
 /// The backend for this OS.
@@ -67,11 +68,16 @@ impl Backend for Unavailable {
     async fn snapshot(&self) -> Snapshot {
         Snapshot::default()
     }
-    async fn command(&self, _: Cmd) {}
-    async fn set_volume(&self, _: f32) {}
+    async fn command(&self, _: Cmd) -> Result<(), &'static str> {
+        Err("unsupported")
+    }
+    async fn set_volume(&self, _: f32) -> Result<(), &'static str> {
+        Err("unsupported")
+    }
 }
 
-/// Phone payload `{"type":"command","command":"media.toggle|play|pause|next|prev|volume","value":0..1}`.
+/// Phone payload `{"type":"command","id":"m1","command":"media.toggle|play|pause|next|prev|volume","value":0..1}`.
+/// With an `id` the reply is `{"type":"result","id","ok"[,"code"]}`.
 pub fn parse_request(v: &Value) -> Option<Request> {
     if v["type"] != "command" {
         return None;
@@ -122,19 +128,32 @@ pub async fn run_session(backend: Arc<dyn Backend>, mut from_phone: mpsc::Receiv
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let (mut last_state, mut last_cover): (Option<Value>, Option<String>) = (None, None);
     loop {
-        let mut poll_now = false;
         tokio::select! {
-            _ = tick.tick() => poll_now = true,
+            _ = tick.tick() => {}
             req = from_phone.recv() => match req {
                 None => return, // phone gone
-                Some(v) => match parse_request(&v) {
-                    Some(Request::Cmd(c)) => { backend.command(c).await; poll_now = true }
-                    Some(Request::Volume(x)) => { backend.set_volume(x).await; poll_now = true }
-                    None => tracing::debug!("media: ignoring {v}"),
-                },
+                Some(v) => {
+                    // Take what queued up meanwhile too: commands run in order, but a volume drag (one command
+                    // per frame, each a real Windows call) collapses to its newest value.
+                    let mut batch = vec![v];
+                    while let Ok(v) = from_phone.try_recv() { batch.push(v) }
+                    let newest_vol = batch.iter().rposition(|v| matches!(parse_request(v), Some(Request::Volume(_))));
+                    for (i, v) in batch.iter().enumerate() {
+                        if v["type"] != "command" { continue }
+                        let r = match parse_request(v) {
+                            Some(Request::Cmd(c)) => backend.command(c).await,
+                            Some(Request::Volume(x)) if Some(i) == newest_vol => backend.set_volume(x).await,
+                            Some(Request::Volume(_)) => Ok(()), // superseded by a newer value in this batch
+                            None => Err("unknown-command"),
+                        };
+                        if !v["id"].is_null() {
+                            let res = match r { Ok(()) => json!({"type":"result","id":v["id"],"ok":true}), Err(code) => json!({"type":"result","id":v["id"],"ok":false,"code":code}) };
+                            if to_phone.send(res).await.is_err() { return }
+                        }
+                    }
+                }
             },
         }
-        if !poll_now { continue }
         let s = backend.snapshot().await;
         let id = s.cover.as_ref().map(|c| cover_id(c));
         let st = state_msg(&s, id.as_deref());

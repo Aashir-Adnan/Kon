@@ -2,7 +2,7 @@
 use crate::{app::Companion, transport::Io};
 use protocol::{read_msg, ready_msg, server_auth, unwrap, wrap, write_msg, Accepted};
 use serde_json::{json, Value};
-use std::{collections::HashMap, sync::Arc, time::Duration};
+use std::{collections::HashMap, sync::{Arc, Mutex}, time::{Duration, Instant}};
 use tokio::{io::split, sync::mpsc, task::JoinSet, time::timeout};
 
 /// Unauthenticated connections allowed at once on network transports (each lives <= 10 s).
@@ -68,10 +68,20 @@ async fn session(app: &Arc<Companion>, mut io: Io, label: &str, transport: &'sta
     app.event(transport, &format!("handshake ok with {label} ({})", if secure { "encrypted" } else { "legacy, unencrypted" }));
     app.phone_connected(&phone_id, transport, true);
 
+    // Commands waiting for their module's `result` ((module, id) -> command, when): logged once it arrives.
+    let open_cmds: Arc<Mutex<HashMap<(String, String), (String, Instant)>>> = Default::default();
     // Single writer task; every sender goes through `out` so frames never interleave.
     let (out, mut out_rx) = mpsc::channel::<Value>(256);
+    let (app_w, phone_w, open_w) = (app.clone(), phone_id.clone(), open_cmds.clone());
     let writer = tokio::spawn(async move {
         while let Some(m) = out_rx.recv().await {
+            if m["type"] == "result" {
+                let (module, id) = (m["module"].as_str().unwrap_or_default(), m["id"].as_str().unwrap_or_default());
+                if let Some((cmd, _)) = open_w.lock().unwrap().remove(&(module.to_string(), id.to_string())) {
+                    let code = (m["ok"] != true).then(|| m["code"].as_str().unwrap_or("failed"));
+                    app_w.command_done(&phone_w, transport, module, &cmd, code);
+                }
+            }
             match write_msg(&mut wr, &m, seal.as_mut()).await {
                 Ok(()) => {}
                 Err(protocol::Error::TooLarge(n)) => {
@@ -138,8 +148,26 @@ async fn session(app: &Arc<Companion>, mut io: Io, label: &str, transport: &'sta
             "core" => {}
             m => match to_mod.get(m) {
                 Some(tx) => {
-                    if payload["type"] == "command" && matches!(payload["command"].as_str(), Some("sound.press" | "sound.play")) { app.note_press() }
-                    if tx.send(payload).await.is_err() { break Ok(()) } }
+                    let cmd = (payload["type"] == "command").then(|| payload["command"].as_str().unwrap_or("?").to_string());
+                    let id = payload["id"].as_str().map(str::to_string);
+                    if let Some(c) = &cmd {
+                        if matches!(c.as_str(), "sound.press" | "sound.play") { app.note_press() }
+                        match &id {
+                            Some(id) => track(app, &phone_id, transport, &open_cmds, m, id, c),
+                            None => app.command_done(&phone_id, transport, m, c, None), // no id: no result to wait for (older phones)
+                        }
+                    }
+                    // Never wait on one module here: this loop also carries every other module's commands and the
+                    // acks, so a slow one (Windows media calls) must not stall the rest. Refuse instead.
+                    if let Err(e) = tx.try_send(payload) {
+                        let code = if matches!(e, mpsc::error::TrySendError::Full(_)) { "busy" } else { "unavailable" };
+                        match (&cmd, id) {
+                            (Some(_), Some(id)) => { let _ = out.send(wrap(m, json!({"type":"result","id":id,"ok":false,"code":code}))).await; }
+                            (Some(c), None) => app.command_done(&phone_id, transport, m, c, Some(code)),
+                            _ => {}
+                        }
+                    }
+                }
                 None => tracing::debug!("ignoring unknown module {m:?}"),
             },
         }
@@ -150,4 +178,18 @@ async fn session(app: &Arc<Companion>, mut io: Io, label: &str, transport: &'sta
     let _ = writer.await;
     app.phone_connected(&phone_id, transport, false);
     res
+}
+
+/// Remember a command until its `result`; ones that never got one (module gone quiet) are logged as "no-result".
+fn track(app: &Companion, phone: &str, transport: &'static str, open: &Mutex<HashMap<(String, String), (String, Instant)>>, module: &str, id: &str, cmd: &str) {
+    let mut o = open.lock().unwrap();
+    let stale: Vec<_> = o.iter().filter(|(_, (_, t))| t.elapsed() > Duration::from_secs(10)).map(|(k, _)| k.clone()).collect();
+    for k in stale {
+        if let Some((c, _)) = o.remove(&k) {
+            app.command_done(phone, transport, &k.0, &c, Some("no-result"));
+        }
+    }
+    if o.len() < 512 {
+        o.insert((module.to_string(), id.to_string()), (cmd.to_string(), Instant::now()));
+    }
 }

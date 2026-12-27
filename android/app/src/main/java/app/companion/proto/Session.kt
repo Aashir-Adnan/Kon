@@ -65,7 +65,15 @@ class Session(private val conn: Connection, private val modules: Map<String, Mod
 
     internal fun dispatch(msg: JSONObject) {
         val name = msg.optString("module")
-        if (name == "core") { if (msg.optString("type") == "ack") outbox?.acked(msg.optString("mid")); return }
+        if (name == "core") {
+            when (msg.optString("type")) {
+                "ack" -> outbox?.acked(msg.optString("mid"))
+                // {"type":"status","sounddeck":{"status":"disabled"}}: a module's status changed (Studio closed, External control off)
+                "status" -> for (k in msg.keys()) msg.optJSONObject(k)?.optString("status")?.takeIf { it.isNotEmpty() }?.let { st ->
+                    modules[k]?.onMessage(JSONObject().put("module", k).put("type", "status").put("status", st)) }
+            }
+            return
+        }
         modules[name]?.onMessage(msg)
     }
 }

@@ -9,9 +9,12 @@ async fn start() -> (Arc<Companion>, u16, Vec<u8>, tempfile::TempDir) {
     start_with(None).await
 }
 async fn start_with(lan: Option<u16>) -> (Arc<Companion>, u16, Vec<u8>, tempfile::TempDir) {
+    start_full(lan, None).await
+}
+async fn start_full(lan: Option<u16>, media: Option<Arc<dyn media::Backend>>) -> (Arc<Companion>, u16, Vec<u8>, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-    let app = Companion::start(Config { data_dir: dir.path().into(), version: "test".into(), mock: true, dev_tcp: Some(port), lan }).await.unwrap();
+    let app = Companion::start(Config { data_dir: dir.path().into(), version: "test".into(), mock: true, dev_tcp: Some(port), lan, media }).await.unwrap();
     let secret = unb64(serde_json::from_str::<protocol::PairingPayload>(&app.dev_pairing_json().unwrap()).unwrap().secret.as_str()).unwrap();
     for _ in 0..50 {
         if app.state().transports.iter().any(|t| t.name == "tcp-dev" && t.ok) { break }
@@ -339,4 +342,83 @@ fn if_addrs_present() -> bool {
         std::net::IpAddr::V4(ip) => companion_core::transport::wifi::lan_scope(ip),
         _ => false,
     })
+}
+
+/// Stand-in for the real Windows backend: every SMTC/Core Audio call takes real time (the mock is
+/// instant), and it can fail like Windows does when no app has a media session.
+struct SlowMedia {
+    inner: Arc<media::mock::Mock>,
+    delay: Duration,
+    no_session: bool,
+    volumes: std::sync::atomic::AtomicUsize,
+}
+#[async_trait::async_trait]
+impl media::Backend for SlowMedia {
+    fn supported(&self) -> bool {
+        true
+    }
+    async fn snapshot(&self) -> media::Snapshot {
+        tokio::time::sleep(self.delay).await;
+        self.inner.snapshot().await
+    }
+    async fn command(&self, c: media::Cmd) -> Result<(), &'static str> {
+        tokio::time::sleep(self.delay).await;
+        if self.no_session { return Err("no-media-session") }
+        self.inner.command(c).await
+    }
+    async fn set_volume(&self, v: f32) -> Result<(), &'static str> {
+        tokio::time::sleep(self.delay).await;
+        self.volumes.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.inner.set_volume(v).await
+    }
+}
+fn slow_media(ms: u64, no_session: bool) -> Arc<SlowMedia> {
+    Arc::new(SlowMedia { inner: media::mock::Mock::new().0, delay: Duration::from_millis(ms), no_session, volumes: 0.into() })
+}
+
+/// Owner's bug on real hardware: a volume drag (one command per frame) against a backend that takes
+/// real time filled the media queue; the shared read loop then waited on it, so pad presses (and
+/// every other command and ack) stopped reaching the PC.
+#[tokio::test]
+async fn a_slow_media_backend_does_not_hold_up_pad_presses() {
+    let m = slow_media(150, false);
+    let (app, port, secret, _d) = start_full(None, Some(m.clone())).await;
+    let (mut s, _) = Phone::connect(("127.0.0.1", port), &secret).await.unwrap();
+    let mut seen = vec![];
+    until(&mut s, &mut seen, |m| m["type"] == "welcome").await;
+    // a ~1.2 s drag at touch rate (120 Hz): before the fix this filled the 64-slot media queue in ~0.6 s
+    for i in 0..150 {
+        s.send(wrap("media", json!({"type":"command","id":format!("v{i}"),"command":"media.volume","value":i as f64 / 150.0,"mid":format!("e-v{i}")}))).await;
+        tokio::time::sleep(Duration::from_millis(8)).await;
+    }
+    s.send(wrap("sounddeck", json!({"type":"command","id":"c1","command":"sound.play","args":{"soundId":"sound-1"},"mid":"e-p1"}))).await;
+    let t = std::time::Instant::now();
+    let r = until(&mut s, &mut seen, |m| m["type"] == "result" && m["id"] == "c1").await;
+    assert_eq!(r["ok"], true);
+    assert!(t.elapsed() < Duration::from_secs(2), "press waited {:?} behind the media queue", t.elapsed());
+    // the drag is coalesced: far fewer real volume calls than commands, and the last value wins
+    until(&mut s, &mut seen, |m| m["module"] == "media" && m["type"] == "state" && (m["volume"].as_f64().unwrap() - 149.0 / 150.0).abs() < 1e-3).await;
+    assert!(m.volumes.load(std::sync::atomic::Ordering::Relaxed) < 40);
+    // the press is in the PC log and on the phone row
+    let st = app.state();
+    let last = st.phones[0].last_command.as_ref().expect("last command shown");
+    assert_eq!((last.command.as_str(), last.ok), ("sound.play", true));
+    assert!(st.transports.iter().any(|t| t.events.iter().any(|e| e.contains("sounddeck sound.play: ok"))));
+}
+
+/// Media commands answer with a result, so the phone can say why nothing happened.
+#[tokio::test]
+async fn media_commands_report_failure_codes() {
+    let (app, port, secret, _d) = start_full(None, Some(slow_media(0, true))).await;
+    let (mut s, ready) = Phone::connect(("127.0.0.1", port), &secret).await.unwrap();
+    assert_eq!(ready["results"], true);
+    let mut seen = vec![];
+    s.send(wrap("media", json!({"type":"command","id":"m1","command":"media.next","mid":"e-m1"}))).await;
+    let r = until(&mut s, &mut seen, |m| m["type"] == "result" && m["id"] == "m1").await;
+    assert_eq!((r["module"].clone(), r["ok"].clone(), r["code"].clone()), (json!("media"), json!(false), json!("no-media-session")));
+    s.send(wrap("media", json!({"type":"command","id":"m2","command":"media.bogus"}))).await;
+    assert_eq!(until(&mut s, &mut seen, |m| m["id"] == "m2").await["code"], "unknown-command");
+    let last = app.state().phones[0].last_command.clone().unwrap();
+    assert_eq!((last.command.as_str(), last.ok, last.code.as_deref()), ("media.bogus", false, Some("unknown-command")));
+    assert!(app.state().transports.iter().any(|t| t.events.iter().any(|e| e.contains("media media.next: no-media-session"))));
 }

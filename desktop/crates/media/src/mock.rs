@@ -40,7 +40,7 @@ impl Backend for Mock {
         let (title, artist, _) = TRACKS[s.idx];
         Snapshot { available: true, playing: s.playing, title: title.into(), artist: artist.into(), volume: s.volume, cover: Some(self.covers[s.idx].clone()) }
     }
-    async fn command(&self, c: Cmd) {
+    async fn command(&self, c: Cmd) -> Result<(), &'static str> {
         let mut s = self.state.lock().unwrap();
         match c {
             Cmd::Toggle => s.playing = !s.playing,
@@ -49,8 +49,10 @@ impl Backend for Mock {
             Cmd::Next => s.idx = (s.idx + 1) % TRACKS.len(),
             Cmd::Prev => s.idx = (s.idx + TRACKS.len() - 1) % TRACKS.len(),
         }
+        Ok(())
     }
-    async fn set_volume(&self, v: f32) {
+    async fn set_volume(&self, v: f32) -> Result<(), &'static str> {
         self.state.lock().unwrap().volume = v;
+        Ok(())
     }
 }

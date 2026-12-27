@@ -168,6 +168,7 @@ class MainActivity : ComponentActivity() {
                     if (dialog) UpdateDialog(u.version, { install(u) }, { dialog = false })
                 }
                 if (flash && state is LinkState.Connected) ConnectedFlash() // overlay: the deck below is live, no input blocked
+                CmdNotice(link.fails, deck.status, Modifier.align(Alignment.BottomCenter).displayCutoutPadding().padding(bottom = 12.dp)) // a pad/media command had no effect: say why
                 BatteryChip(Modifier.align(Alignment.TopEnd).padding(10.dp)) // the status bar is hidden; this is the only battery readout
             }
         }
