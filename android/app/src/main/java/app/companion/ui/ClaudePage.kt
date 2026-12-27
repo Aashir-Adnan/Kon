@@ -44,6 +44,8 @@ import app.companion.scenery.BubbleShape
 import app.companion.scenery.ClaudeArt
 import app.companion.scenery.SceneView
 import app.companion.scenery.rememberScene
+import app.companion.scenery.OneOwner
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import app.companion.scenery.rememberSceneClock
 import app.companion.ui.theme.Tokens
 import kotlinx.coroutines.delay
@@ -135,7 +137,8 @@ private fun Stage(view: CarouselView, st: State<AvatarState>, clock: State<Long>
     val fling = remember { object : FlingBehavior {
         override suspend fun ScrollScope.performFling(initialVelocity: Float): Float { val v = if (owned) 0f else initialVelocity; owned = false; drag = 0f; return v }
     } }
-    BoxWithConstraints(modifier.scrollable(scroll, Orientation.Horizontal, flingBehavior = fling)) {
+    val owner = remember { OneOwner() } // a drag that moved the cards never also drags the pager part-way
+    BoxWithConstraints(modifier.nestedScroll(owner).scrollable(scroll, Orientation.Horizontal, flingBehavior = fling)) {
         val w = maxWidth; val h = maxHeight
         val d = LocalDensity.current
         val slide = remember { Animatable(0f) }

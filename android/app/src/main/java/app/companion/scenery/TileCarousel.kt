@@ -1,6 +1,8 @@
 package app.companion.scenery
 
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import androidx.compose.foundation.gestures.FlingBehavior
+import androidx.compose.foundation.gestures.ScrollScope
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.LazyListState
@@ -15,6 +17,11 @@ import app.companion.ui.Deck
 import app.companion.ui.theme.Tokens
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -28,6 +35,32 @@ import app.companion.ui.rememberReducedMotion
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+
+/**
+ * One gesture, one owner, between a carousel and the page pager around it. A drag that moved the carousel keeps its
+ * leftover and its fling here, so the pager is never dragged part-way (it was left stuck between pages, or skipped one).
+ * A drag that starts with the carousel already at its end moves nothing here and goes wholly to the pager, fling included
+ * (see [ownedFling]).
+ */
+class OneOwner : NestedScrollConnection {
+    var moved = false; private set
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+        if (consumed.x != 0f) moved = true
+        return if (moved) available else Offset.Zero
+    }
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
+        (if (moved) available else Velocity.Zero).also { moved = false }
+}
+
+/** Flings with [snap] only when this gesture moved the carousel; otherwise hands the whole velocity on. A snap fling
+ *  swallows it even when it cannot move, and without velocity the pager never settled: it rested part-way between pages. */
+@Composable
+fun ownedFling(owner: OneOwner, snap: FlingBehavior): FlingBehavior = remember(owner, snap) {
+    object : FlingBehavior {
+        override suspend fun ScrollScope.performFling(initialVelocity: Float): Float =
+            if (owner.moved) with(snap) { performFling(initialVelocity) } else initialVelocity
+    }
+}
 
 /** Index of the item whose centre is nearest the row's centre (the selected tile), or -1 when empty. */
 fun centredItem(state: LazyListState): Int {
@@ -69,11 +102,12 @@ fun TileCarousel(
             if (it in 0 until count) select.value(it)
         }
     }
-    BoxWithConstraints(modifier) {
+    val owner = remember { OneOwner() }
+    BoxWithConstraints(modifier.nestedScroll(owner)) {
         val h = maxHeight * .86f; val w = tileWidth(h)
         val side = ((maxWidth - w) / 2).coerceAtLeast(0.dp)
         LazyRow(Modifier.fillMaxSize(), state, PaddingValues(horizontal = side), verticalAlignment = Alignment.CenterVertically,
-            flingBehavior = rememberSnapFlingBehavior(state)) {
+            flingBehavior = ownedFling(owner, rememberSnapFlingBehavior(state))) {
             items(total, key = { if (it < count) key(it) else "kit-add" }) { i ->
                 val ghost = i >= count
                 Box(Modifier.size(w, h)

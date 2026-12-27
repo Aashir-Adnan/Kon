@@ -29,7 +29,7 @@ import androidx.compose.ui.semantics.testTagsAsResourceId
  * Debug-only: the connected home with fake data (12 pads, 4 playing; a track on the TV) for screenshots and
  * frame-time measurement: adb shell am start -n app.companion/.DemoActivity [--ei page 0|1|2].
  * `--es s <Name>` renders one designed state instead (Name = a Pv* preview in ui/Previews.kt, e.g. PvSdDown).
- * Each page carries its id as a resource-id and every action logs `KonProbe: hit <page>`: android/tools/input_check.py reads both.
+ * Each page carries its id as a resource-id and every action logs `KonProbe: hit <page>:<control>`: android/tools/input_check.py reads both.
  */
 @OptIn(ExperimentalComposeUiApi::class)
 class DemoActivity : ComponentActivity() {
@@ -66,10 +66,14 @@ class DemoActivity : ComponentActivity() {
             var off by remember { mutableStateOf(setOf<String>()) }
             val g = GarageState("Aashir-PC", "Bluetooth", BuildConfig.VERSION_NAME, disabled = off)
             val launch = app.companion.launch.LaunchState(launchers = if ("launch" in idle) emptyList() else listOf(app.companion.launch.LaunchItem("discord", "Discord", "discord"), app.companion.launch.LaunchItem("browser", "Browser", "browser"), app.companion.launch.LaunchItem("spotify", "Spotify", "spotify")))
-            val host = PageHost(deck, DeckActions(press = { _, _ -> hit("club") }), media, MediaActions(toggle = { hit("living") }),
-                g, GarageActions(guide = { hit("garage") }, setPage = { id, on -> off = if (on) off - id else off + id }), claude = claude,
-                launch = launch, launchActions = LaunchActions(run = { hit("launch") }), match = matchDemo, matchActions = MatchActions(accept = { hit("league") }))
-            val tagged = remember { HomePages.map { p -> HomePage(p.id, p.title, p.icon, p.required) { h, a -> Box(Modifier.fillMaxSize().testTag(p.id)) { p.content(h, a) } } } }
+            val host = PageHost(deck, DeckActions(press = { _, _ -> hit("club:pad") }, board = { hit("club:board") }), media,
+                MediaActions(toggle = { hit("living:toggle") }, next = { hit("living:next") }, prev = { hit("living:prev") }, volume = { hit("living:volume") }),
+                g, GarageActions(forget = { hit("garage:forget") }, pair = { hit("garage:pair") }, guide = { hit("garage:guide") }, check = { hit("garage:check") },
+                    setPage = { id, on -> hit("garage:page"); off = if (on) off - id else off + id }, credits = { hit("garage:credits") }),
+                claude = claude, claudeActions = ClaudeActions(installHooks = { hit("claude:hooks") }),
+                launch = launch, launchActions = LaunchActions(run = { hit("launch:run") }, offers = { hit("launch:add") }, remove = { hit("launch:remove") }),
+                match = matchDemo, matchActions = MatchActions(accept = { hit("league:accept") }, decline = { hit("league:decline") }))
+            val tagged = HomePages // HomeScreen tags each page with its id
             CompanionTheme { Surface(Modifier.semantics { testTagsAsResourceId = true }, color = Deck.bg) { Box(Modifier.fillMaxSize()) {
                 HomeScreen(host, enabledPages(tagged, off), intent.getIntExtra("page", 0))
                 BatteryChip(Modifier.align(androidx.compose.ui.Alignment.TopEnd).padding(10.dp))
@@ -78,4 +82,4 @@ class DemoActivity : ComponentActivity() {
     }
 }
 
-private fun hit(page: String) { android.util.Log.i("KonProbe", "hit $page") }
+private fun hit(control: String) { android.util.Log.i("KonProbe", "hit $control") } // <page>:<control>, read by android/tools/input_check.py
