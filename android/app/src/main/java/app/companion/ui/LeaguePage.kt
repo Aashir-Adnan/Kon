@@ -56,7 +56,7 @@ import app.companion.match.MatchState
 import app.companion.scenery.*
 import app.companion.ui.theme.Tokens
 
-class MatchActions(val accept: () -> Unit = {}, val decline: () -> Unit = {}, val find: () -> Unit = {}) {
+class MatchActions(val accept: () -> Unit = {}, val decline: () -> Unit = {}, val find: () -> Unit = {}, val champ: ChampActions? = null) {
     constructor(m: MatchModule) : this(m::accept, m::decline, m::find)
 }
 
@@ -85,12 +85,14 @@ fun leagueView(m: MatchState): LeagueView = when {
 
 // One popup for every state (own drawing, in the spirit of a queue pop-up): gold outer ring, cyan ring, a dim landscape, a gold emblem,
 // serif caps title, a small line and one wide bottom button. Only the words and the button change. No Riot art, logos or fonts.
-private val Gold = Color(0xFFD4AF5A)
-private val GoldDk = Color(0xFF8F7232)
-private val Cyan = Color(0xFF3FC8F0)
-private val Cream = Color(0xFFF0E6D2)
-private val Night = Color(0xFF050B14)
-private val Teal = Color(0xFF0E3A44)
+internal val Gold = Color(0xFFD4AF5A)
+internal val GoldDk = Color(0xFF8F7232)
+internal val Cyan = Color(0xFF3FC8F0)
+internal val Cream = Color(0xFFF0E6D2)
+internal val Night = Color(0xFF050B14)
+internal val Teal = Color(0xFF0E3A44)
+internal val Navy = Color(0xFF0B1424)
+internal val Navy2 = Color(0xFF0A1626)
 
 /** League page: the same popup in every state. The ring counts down only during a ready check; otherwise it stays full. */
 @Composable
@@ -101,6 +103,7 @@ fun LeaguePage(m: MatchState, a: MatchActions, active: Boolean) {
     LaunchedEffect(m.canAnswer) { left = TOTAL_S; while (m.canAnswer && left > 0) { delay(1000); left-- } }
     val glow = infinite(Tokens.Motion.LoopBreathe, 0.55f, 1f, Tokens.Motion.easeInOut, reverse = true)
     val enter by animateFloatAsState(1f, if (reduced) snap() else tween(Mo.DurMed), label = "popup-in")
+    if (m.phase == "ChampSelect" && m.champ != null) { ChampSelect(m, m.champ, a.champ, active, glow); return }
     BoxWithConstraints(Modifier.fillMaxSize().background(Night).graphicsLayer { alpha = (if (m.running || !m.supported) 1f else .62f) * enter }, Alignment.Center) {
         val d = maxHeight * .76f
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -132,11 +135,11 @@ fun LeaguePage(m: MatchState, a: MatchActions, active: Boolean) {
 }
 
 @Composable
-private fun PopupSub(text: String) = Text(text, color = Color(0xFF9AA4B0), fontSize = 12.sp, letterSpacing = 1.sp, maxLines = 1)
+internal fun PopupSub(text: String) = Text(text, color = Color(0xFF9AA4B0), fontSize = 12.sp, letterSpacing = 1.sp, maxLines = 1)
 
 /** The popup's wide dark-teal button with a gold double border (Accept, Find match). Tap only. */
 @Composable
-private fun GoldButton(text: String, onTap: () -> Unit, modifier: Modifier) {
+internal fun GoldButton(text: String, onTap: () -> Unit, modifier: Modifier) {
     Box(modifier.semantics(mergeDescendants = true) { role = Role.Button }.pressable(onTap = onTap).background(Teal, RoundedCornerShape(4.dp))
         .border(2.dp, Gold, RoundedCornerShape(4.dp)).padding(2.dp).border(1.dp, GoldDk, RoundedCornerShape(3.dp)), Alignment.Center) {
         Text(text, color = Cream, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 17.sp, letterSpacing = 2.sp)
@@ -145,7 +148,7 @@ private fun GoldButton(text: String, onTap: () -> Unit, modifier: Modifier) {
 
 /** Gold outer ring, a gap, a thick cyan progress ring that empties (steps once a second: no animated geometry) with a glow at its leading end, and the dim landscape inside. */
 @Composable
-private fun Disc(frac: Float, glow: State<Float>?) {
+internal fun Disc(frac: Float, glow: State<Float>?) {
     Canvas(Modifier.fillMaxSize()) {
         val r = size.minDimension / 2; val c = center; val u = density
         drawCircle(Brush.linearGradient(listOf(Gold, GoldDk, Gold)), r - 1 * u, c, style = Stroke(2.5f * u))
@@ -180,7 +183,7 @@ private fun Disc(frac: Float, glow: State<Float>?) {
 
 /** A generic gold shield-hexagon, two outlines and a small diamond: our own shape. */
 @Composable
-private fun Emblem(modifier: Modifier) {
+internal fun Emblem(modifier: Modifier) {
     Canvas(modifier) {
         val c = center; val r = size.minDimension / 2; val u = density
         fun hex(k: Float) = Path().apply { for (i in 0 until 6) { val a = Math.toRadians(60.0 * i - 90); val p = Offset(c.x + r * k * Math.cos(a).toFloat(), c.y + r * k * Math.sin(a).toFloat()); if (i == 0) moveTo(p.x, p.y) else lineTo(p.x, p.y) }; close() }

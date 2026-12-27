@@ -211,4 +211,19 @@
     <string name="cmd_player_refused">The player on the PC does not allow that</string>
     <string name="cmd_media_unsupported">Media controls need a Windows PC</string>
     <string name="cmd_failed">The PC could not do that (%1$s)</string>
+    <!-- champion select -->
+    <string name="cs_aram">ARAM</string>
+    <string name="cs_your_ban">Your ban</string>
+    <string name="cs_your_pick">Your pick</string>
+    <string name="cs_planning">Planning</string>
+    <string name="cs_final">Final phase</string>
+    <string name="cs_search">Search champions</string>
+    <string name="cs_ban">BAN!</string>
+    <string name="cs_lock">LOCK IN!</string>
+    <string name="cs_yours">Your champion</string>
+    <string name="cs_bench">Bench: tap to swap</string>
+    <string name="cs_bench_empty">The bench is empty</string>
+    <string name="cs_reroll">REROLL (%1$d)</string>
+    <string name="cs_team">Your team</string>
+    <string name="cs_bans">Bans</string>
 </resources>

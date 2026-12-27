@@ -7,6 +7,35 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import org.json.JSONObject
 
+/** Champion select as the PC reports it (docs/protocol.md `champ`). Ids are champion ids; 0 = none. */
+data class Champ(
+    val aram: Boolean = false,
+    val phase: String = "",
+    val timer: Int = 0,
+    val me: Int = 0,
+    /** My open ban/pick: action id, "ban" | "pick", the champion hovered on it (0 = none). */
+    val turnAction: Int? = null, val turnKind: String? = null, val turnChampion: Int = 0,
+    val mine: List<Pair<Int, Int>> = emptyList(), val theirs: List<Int> = emptyList(),
+    val bansMine: List<Int> = emptyList(), val bansTheirs: List<Int> = emptyList(),
+    val bench: List<Int> = emptyList(), val rerolls: Int = 0,
+    /** What I may choose in the open action (pickable / bannable). */
+    val avail: List<Int> = emptyList(),
+) {
+    val myTurn get() = turnAction != null
+    companion object {
+        private fun ints(a: org.json.JSONArray?) = List(a?.length() ?: 0) { a!!.optInt(it) }
+        fun parse(o: JSONObject): Champ {
+            val t = o.optJSONObject("turn")
+            val mine = o.optJSONArray("mine")
+            return Champ(o.optString("mode") == "aram", o.optString("phase"), o.optInt("timer"), o.optInt("me"),
+                t?.optInt("action"), t?.optString("kind"), t?.optInt("champion") ?: 0,
+                List(mine?.length() ?: 0) { mine!!.getJSONArray(it).let { p -> p.optInt(0) to p.optInt(1) } },
+                ints(o.optJSONArray("theirs")), ints(o.optJSONArray("bansMine")), ints(o.optJSONArray("bansTheirs")),
+                ints(o.optJSONArray("bench")), o.optInt("rerolls"), ints(o.optJSONArray("avail")))
+        }
+    }
+}
+
 /**
  * League queue/match state (protocol module "match", docs/protocol.md). Read-only: the phone alerts,
  * Accept stays on the PC. [running] false = League client closed, a normal state.
@@ -28,6 +57,10 @@ data class MatchState(
     val readyState: String? = null,
     /** Wall-clock ms when the queue search began (phase went to Matchmaking on this phone); null outside the queue. */
     val queuedAt: Long? = null,
+    /** Champion select, while the phase is ChampSelect and the PC sent it. */
+    val champ: Champ? = null,
+    /** Champion id -> name, sent once per link. */
+    val names: Map<Int, String> = emptyMap(),
 ) {
     /** "Find match" is offered: League open and the player is in a lobby, not yet queued. */
     val canFind get() = running && phase == "Lobby"
@@ -55,10 +88,16 @@ class MatchModule(private val onFound: () -> Unit = {}, private val onFoundOver:
             if (msg.optString("command").startsWith("match.")) _state.update { it.copy(answerError = if (msg.optBoolean("ok")) null else msg.optString("code", "failed"), answerReason = if (msg.optBoolean("ok")) null else msg.optString("reason").takeIf { r -> r.isNotBlank() && r != "null" }) }
             return
         }
+        if (msg.optString("type") == "champs") {
+            val n = msg.optJSONObject("names") ?: return
+            _state.update { it.copy(names = n.keys().asSequence().mapNotNull { k -> k.toIntOrNull()?.let { id -> id to n.optString(k) } }.toMap()) }
+            return
+        }
         if (msg.optString("type") != "state") return
         val r = msg.optJSONObject("ready")
         apply(MatchState(true, msg.optBoolean("running"), msg.optString("phase", "None").ifEmpty { "None" },
-            r?.let { Math.ceil(it.optDouble("timer", 0.0)).toInt() }, r?.optString("response"), readyState = r?.optString("state")))
+            r?.let { Math.ceil(it.optDouble("timer", 0.0)).toInt() }, r?.optString("response"), readyState = r?.optString("state"),
+            champ = msg.optJSONObject("champ")?.let { Champ.parse(it) }, names = _state.value.names))
     }
 
     /** Accept the ready check. Only ever called from the user's tap on the button; does nothing unless a ready check is pending. */

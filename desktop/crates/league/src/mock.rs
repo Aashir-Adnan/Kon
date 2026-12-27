@@ -12,6 +12,7 @@ struct State {
     accepts: u32,
     searches: u32,
     refuse_search: bool,
+    champ: Option<String>,
     declines: u32,
 }
 fn ready_json(r: &(String, f64, String)) -> String {
@@ -31,7 +32,7 @@ impl Lcu {
         let port = l.local_addr().unwrap().port();
         let lockfile = dir.join("lockfile");
         std::fs::write(&lockfile, format!("LeagueClient:1:{port}:{PW}:http")).unwrap();
-        let me = Arc::new(Self { state: Arc::new(Mutex::new(State { phase: "None".into(), ready: None, accepts: 0, searches: 0, refuse_search: false, declines: 0 })), ev: broadcast::channel(64).0, stop: watch::channel(false).0, lockfile });
+        let me = Arc::new(Self { state: Arc::new(Mutex::new(State { phase: "None".into(), ready: None, accepts: 0, searches: 0, refuse_search: false, champ: None, declines: 0 })), ev: broadcast::channel(64).0, stop: watch::channel(false).0, lockfile });
         let bg = me.clone();
         tokio::spawn(async move {
             let mut stop = bg.stop.subscribe();
@@ -54,6 +55,12 @@ impl Lcu {
         let _ = self.ev.send(format!(r#"[8,"OnJsonApiEvent_lol-matchmaking_v1_ready-check",{{"data":{j},"eventType":"Update","uri":"/lol-matchmaking/v1/ready-check"}}]"#));
     }
     /// How many accept / decline calls the "client" honoured.
+    /// The champ-select session the "client" has (and tells subscribers about).
+    pub fn set_champ_session(&self, v: serde_json::Value) {
+        let j = v.to_string();
+        self.state.lock().unwrap().champ = Some(j.clone());
+        let _ = self.ev.send(format!(r#"[8,"OnJsonApiEvent_lol-champ-select_v1_session",{{"data":{j},"eventType":"Update","uri":"/lol-champ-select/v1/session"}}]"#));
+    }
     /// Make the "client" refuse to start the queue (a non-leader).
     pub fn set_refuse_search(&self, v: bool) {
         self.state.lock().unwrap().refuse_search = v;
@@ -119,6 +126,10 @@ impl Lcu {
             match path {
                 "/lol-gameflow/v1/gameflow-phase" => Some(format!("\"{}\"", st.phase)),
                 "/lol-matchmaking/v1/ready-check" => st.ready.as_ref().map(ready_json),
+                "/lol-champ-select/v1/session" => st.champ.clone(),
+                "/lol-champ-select/v1/pickable-champion-ids" => Some("[1,103,11]".into()),
+                "/lol-champ-select/v1/bannable-champion-ids" => Some("[1,103,11,22]".into()),
+                "/lol-game-data/assets/v1/champion-summary.json" => Some(r#"[{"id":-1,"name":"None"},{"id":1,"name":"Annie"},{"id":11,"name":"Master Yi"},{"id":103,"name":"Ahri"}]"#.into()),
                 _ => None,
             }
         };

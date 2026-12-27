@@ -8,6 +8,10 @@ use tokio::{io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt}, net::TcpSt
 use tokio_tungstenite::tungstenite::{client::IntoClientRequest, Message};
 
 const PHASE_URI: &str = "/lol-gameflow/v1/gameflow-phase";
+const CHAMP_URI: &str = "/lol-champ-select/v1/session";
+const PICKABLE_URI: &str = "/lol-champ-select/v1/pickable-champion-ids";
+const BANNABLE_URI: &str = "/lol-champ-select/v1/bannable-champion-ids";
+const NAMES_URI: &str = "/lol-game-data/assets/v1/champion-summary.json";
 const READY_URI: &str = "/lol-matchmaking/v1/ready-check";
 pub(crate) const READY_ACCEPT: &str = "/lol-matchmaking/v1/ready-check/accept";
 pub(crate) const READY_DECLINE: &str = "/lol-matchmaking/v1/ready-check/decline";
@@ -205,13 +209,28 @@ fn parse_http(buf: &[u8], eof: bool) -> Option<(bool, Vec<u8>)> {
     }
 }
 
+/// The phone's champion-select view: only in ChampSelect. While I have an open ban/pick, also the champions I may choose
+/// (fetched again only when the open action changes, so the list is not re-read on every timer event).
+async fn champ_view(lf: &Lockfile, phase: &Phase, raw: Option<&Value>, prev: &Option<crate::Champ>) -> Option<crate::Champ> {
+    if *phase != Phase::ChampSelect { return None }
+    let mut c = crate::champ::parse(raw?)?;
+    if let Some(t) = &c.turn {
+        match prev.as_ref().and_then(|p| p.turn.as_ref().map(|pt| (pt.action_id, &p.avail))) {
+            Some((id, avail)) if id == t.action_id && !avail.is_empty() => c.avail = avail.clone(),
+            _ => c.avail = get(lf, if t.kind == "ban" { BANNABLE_URI } else { PICKABLE_URI }).await.ok().flatten()
+                .and_then(|v| v.as_array().map(|a| a.iter().filter_map(Value::as_i64).collect())).unwrap_or_default(),
+        }
+    }
+    Some(c)
+}
+
 /// Connect, subscribe, then read the current state (subscribe first so no change is missed) and
 /// follow events. Returns when the client closes or errors; `set` gets every changed snapshot.
 pub async fn watch(lf: &Lockfile, mut set: impl FnMut(Snapshot)) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let mut req = format!("ws://127.0.0.1:{}/", lf.port).into_client_request()?;
     req.headers_mut().insert("Authorization", lf.auth().parse()?);
     let (mut ws, _) = tokio_tungstenite::client_async(req, open(lf).await?).await?;
-    for ev in ["lol-gameflow_v1_gameflow-phase", "lol-matchmaking_v1_ready-check"] {
+    for ev in ["lol-gameflow_v1_gameflow-phase", "lol-matchmaking_v1_ready-check", "lol-champ-select_v1_session"] {
         ws.send(Message::text(format!("[5,\"OnJsonApiEvent_{ev}\"]"))).await?;
     }
     let mut snap = Snapshot { running: true, ..Default::default() };
@@ -222,6 +241,9 @@ pub async fn watch(lf: &Lockfile, mut set: impl FnMut(Snapshot)) -> Result<(), B
     if snap.phase == Phase::ReadyCheck {
         snap.ready = get(lf, READY_URI).await.ok().flatten().as_ref().and_then(ready_from);
     }
+    snap.names = get(lf, NAMES_URI).await.ok().flatten().map(|v| crate::champ::names(&v)).unwrap_or_default();
+    let mut champ_raw: Option<Value> = if snap.phase == Phase::ChampSelect { get(lf, CHAMP_URI).await.ok().flatten() } else { None };
+    snap.champ = champ_view(lf, &snap.phase, champ_raw.as_ref(), &None).await;
     set(snap.clone());
     // Ready-check events can arrive before or after the phase event: keep the latest, show it only in ReadyCheck.
     let mut ready = snap.ready.clone();
@@ -238,8 +260,11 @@ pub async fn watch(lf: &Lockfile, mut set: impl FnMut(Snapshot)) -> Result<(), B
                 }
             }
             Some(READY_URI) => ready = ready_from(&ev["data"]),
+            Some(CHAMP_URI) => champ_raw = if ev["eventType"] == "Delete" { None } else { Some(ev["data"].clone()) },
             _ => continue,
         }
+        if snap.phase == Phase::ChampSelect && champ_raw.is_none() { champ_raw = get(lf, CHAMP_URI).await.ok().flatten(); }
+        snap.champ = champ_view(lf, &snap.phase, champ_raw.as_ref(), &snap.champ).await;
         snap.ready = if snap.phase == Phase::ReadyCheck { ready.clone() } else { None };
         set(snap.clone());
     }

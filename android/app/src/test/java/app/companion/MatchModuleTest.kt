@@ -54,6 +54,23 @@ class MatchModuleTest {
         assertEquals("Pick a queue first", m.state.value.answerReason) // the client's own words
     }
 
+    @Test fun championSelectDraftAndAramParseFromTheDesktopJson() {
+        val m = MatchModule()
+        m.onMessage(JSONObject("""{"type":"champs","names":{"103":"Ahri","238":"Zed"}}"""))
+        m.onMessage(JSONObject("""{"type":"state","running":true,"phase":"ChampSelect","ready":null,"champ":{"mode":"draft","phase":"ban_pick","timer":27,"me":103,
+            "turn":{"action":1,"kind":"ban","champion":0},"mine":[[0,0],[2,103]],"theirs":[],"bansMine":[238],"bansTheirs":[],"bench":[],"rerolls":0,"avail":[1,103,238]}}"""))
+        val c = m.state.value.champ!!
+        assertTrue(c.myTurn); assertEquals("ban", c.turnKind); assertEquals(1, c.turnAction); assertEquals(listOf(1, 103, 238), c.avail)
+        assertEquals(listOf(0 to 0, 2 to 103), c.mine); assertEquals(listOf(238), c.bansMine); assertEquals(27, c.timer)
+        assertEquals("Ahri", m.state.value.names[103])                       // names survive state messages
+        m.onMessage(JSONObject("""{"type":"state","running":true,"phase":"ChampSelect","ready":null,"champ":{"mode":"aram","phase":"ban_pick","timer":14,"me":103,
+            "turn":null,"mine":[[1,103]],"theirs":[],"bansMine":[],"bansTheirs":[],"bench":[11,22],"rerolls":2,"avail":[]}}"""))
+        val a = m.state.value.champ!!
+        assertTrue(a.aram); assertFalse(a.myTurn); assertEquals(listOf(11, 22), a.bench); assertEquals(2, a.rerolls)
+        m.onMessage(st(true, "InProgress")); assertNull(m.state.value.champ)  // gone when champ select ends
+        assertEquals("Ahri", m.state.value.names[103])
+    }
+
     @Test fun queueClockStartsWhenTheQueueStartsAndStopsWhenItEnds() {
         val m = MatchModule()
         m.onMessage(st(true, "Lobby")); assertNull(m.state.value.queuedAt)

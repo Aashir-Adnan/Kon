@@ -8,8 +8,10 @@ use std::{path::PathBuf, time::Duration};
 use serde_json::{json, Value};
 use tokio::sync::{mpsc, watch};
 
+mod champ;
 mod lcu;
 pub mod mock;
+pub use champ::{Champ, Turn};
 pub use lcu::{Lockfile, Phase, Ready};
 
 /// What the phone is told. `running:false` = League client not open: a normal state, not an error.
@@ -18,6 +20,10 @@ pub struct Snapshot {
     pub running: bool,
     pub phase: Phase,
     pub ready: Option<Ready>,
+    /// Champion select (phase ChampSelect only).
+    pub champ: Option<Champ>,
+    /// id -> name of every champion, once the client has told us.
+    pub names: Vec<(i64, String)>,
 }
 
 pub struct League(watch::Sender<Snapshot>, std::sync::Mutex<Option<Lockfile>>);
@@ -128,7 +134,7 @@ async fn running_client_dir() -> Option<PathBuf> { None }
 
 fn state_msg(s: &Snapshot) -> Value {
     let ready = s.ready.as_ref().map(|r| json!({"state":r.state,"timer":r.timer,"response":r.response}));
-    json!({"type":"state","running":s.running,"phase":s.phase.as_str(),"ready":ready})
+    json!({"type":"state","running":s.running,"phase":s.phase.as_str(),"ready":ready,"champ":s.champ.as_ref().map(champ::wire)})
 }
 
 /// Phone payload `{"type":"command","command":"match.accept"|"match.decline"|"match.find"}`; anything else is ignored.
@@ -140,8 +146,14 @@ fn parse_cmd(v: &Value) -> Option<&'static str> {
 /// One phone: the current state at once, then every change. Phone messages other than the three commands are ignored.
 pub async fn run_session(l: std::sync::Arc<League>, mut from_phone: mpsc::Receiver<Value>, to_phone: mpsc::Sender<Value>) {
     let mut rx = l.watch();
+    let mut named = 0;
     loop {
-        let m = state_msg(&rx.borrow_and_update());
+        let (m, names) = { let s = rx.borrow_and_update(); (state_msg(&s), s.names.clone()) };
+        if !names.is_empty() && names.len() != named { // once per phone: id -> name of every champion
+            named = names.len();
+            let map: serde_json::Map<String, Value> = names.into_iter().map(|(i, n)| (i.to_string(), Value::String(n))).collect();
+            if to_phone.send(json!({"type":"champs","names":map})).await.is_err() { return }
+        }
         if to_phone.send(m).await.is_err() { return }
         loop {
             tokio::select! {
@@ -331,6 +343,42 @@ mod tests {
         until(&mut rx, |s| s.phase == Phase::Matchmaking).await;
         assert_eq!(l.find().await, Err(("not-in-lobby", None))); // a second tap does nothing
         assert_eq!(lcu.searches(), 1);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn champion_select_is_read_for_draft_and_aram() {
+        let dir = std::env::temp_dir().join(format!("kon-league-champ-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let lcu = mock::Lcu::start(&dir).await;
+        let l = League::start(vec![dir.clone()]);
+        let mut rx = l.watch();
+        let (_tx, prx) = mpsc::channel(8);
+        let (otx, mut orx) = mpsc::channel(32);
+        tokio::spawn(run_session(l.clone(), prx, otx));
+        until(&mut rx, |s| s.running && !s.names.is_empty()).await;
+        // names reach the phone once
+        let n = loop { let m = orx.recv().await.unwrap(); if m["type"] == "champs" { break m } };
+        assert_eq!(n["names"]["103"], "Ahri");
+        assert!(n["names"].get("-1").is_none());
+
+        lcu.set_phase("ChampSelect");
+        lcu.set_champ_session(champ::tests::draft_ban());
+        let s = until(&mut rx, |s| s.champ.is_some()).await;
+        let c = s.champ.unwrap();
+        assert_eq!(c.turn.as_ref().map(|t| t.kind.as_str()), Some("ban"));
+        assert_eq!(c.avail, vec![1, 103, 11, 22]); // the bannable list, because my open action is a ban
+        let m = loop { let m = orx.recv().await.unwrap(); if m["type"] == "state" && m["champ"].is_object() { break m } };
+        assert_eq!((m["champ"]["mode"].clone(), m["champ"]["turn"]["kind"].clone()), (json!("draft"), json!("ban")));
+
+        lcu.set_champ_session(champ::tests::aram());
+        let s = until(&mut rx, |s| s.champ.as_ref().is_some_and(|c| c.aram)).await;
+        assert_eq!(s.champ.unwrap().bench, vec![11, 22, 99]);
+
+        // leaving champ select clears it
+        lcu.set_phase("InProgress");
+        until(&mut rx, |s| s.champ.is_none()).await;
         std::fs::remove_dir_all(&dir).ok();
     }
 }
