@@ -7,6 +7,7 @@ use serde_json::{json, Value};
 use std::{collections::HashMap, path::PathBuf, sync::{Arc, Mutex}, time::{Duration, Instant}};
 use tokio::sync::{mpsc, watch};
 
+pub mod icon;
 pub mod mock;
 mod model;
 mod sys;
@@ -49,6 +50,10 @@ pub trait Backend: Send + Sync {
     /// Installed apps the user may add (Start Menu shortcuts / desktop files).
     fn apps(&self) -> Vec<App> { vec![] }
     /// Is a process with this name (case-insensitive, `.exe` ignored) running?
+    /// File whose icon stands for `what` (program, shortcut, browser exe, a URI scheme's registered exe). None = no real icon.
+    fn icon_path(&self, _what: &Open) -> Option<String> { None }
+    /// Blocking and possibly slow (shell call): the pixels of that file's icon. Engine runs it on a worker with a timeout.
+    fn icon_pixels(&self, _path: &str) -> Option<icon::Raw> { None }
     async fn running(&self, process: &str) -> bool;
     async fn open(&self, what: &Open) -> Result<(), String>;
 }
@@ -63,6 +68,8 @@ pub enum Request {
     AddLink { name: Option<String>, url: String, req: Option<String> },
     Remove { id: String, req: Option<String> },
     Move { id: String, dir: i64, req: Option<String> },
+    /// The phone lacks the icon `hash` of launcher `id`.
+    IconGet { id: String, hash: String },
 }
 
 /// Phone payload `{"type":"command","command":"launch.run","id":"session","req":"7"}`. Extra fields are ignored.
@@ -77,6 +84,7 @@ pub fn parse_request(v: &Value) -> Option<Request> {
         "launch.addlink" => Request::AddLink { name: s("name"), url: s("url")?, req },
         "launch.remove" => Request::Remove { id: s("id")?, req },
         "launch.move" => Request::Move { id: s("id")?, dir: v["dir"].as_i64()?.signum(), req },
+        "launch.icon.get" => Request::IconGet { id: s("id")?, hash: s("hash")? },
         _ => return None,
     })
 }
@@ -87,17 +95,23 @@ pub struct Engine {
     backend: Arc<dyn Backend>,
     last: Mutex<HashMap<String, Instant>>,
     changed: watch::Sender<u64>,
+    /// Icons by launcher + target: (when computed, result). Misses (None) are retried after [`ICON_TTL`].
+    icons: Mutex<HashMap<String, (Instant, Option<icon::Icon>)>>,
 }
+
+/// A shell icon call that takes longer than this is abandoned (the tile keeps its generic glyph).
+const ICON_TIMEOUT: Duration = Duration::from_secs(4);
+const ICON_TTL: Duration = Duration::from_secs(300);
 
 impl Engine {
     /// Load `launch.json` (defaults when missing or unreadable) next to the other app data.
     pub fn open(path: PathBuf, backend: Arc<dyn Backend>) -> Arc<Self> {
         let cfg = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-        Arc::new(Self { path: Some(path), cfg: Mutex::new(cfg), backend, last: Default::default(), changed: watch::channel(0).0 })
+        Arc::new(Self { path: Some(path), cfg: Mutex::new(cfg), backend, last: Default::default(), changed: watch::channel(0).0, icons: Default::default() })
     }
     /// In-memory only (tests, `--mock`).
     pub fn memory(cfg: Config, backend: Arc<dyn Backend>) -> Arc<Self> {
-        Arc::new(Self { path: None, cfg: Mutex::new(cfg), backend, last: Default::default(), changed: watch::channel(0).0 })
+        Arc::new(Self { path: None, cfg: Mutex::new(cfg), backend, last: Default::default(), changed: watch::channel(0).0, icons: Default::default() })
     }
     pub fn config(&self) -> Config { self.cfg.lock().unwrap().clone() }
     pub fn browsers(&self) -> Vec<Browser> { self.backend.browsers() }
@@ -201,6 +215,30 @@ impl Engine {
         json!({"type":"catalog","presets":presets,"launchers":launchers})
     }
 
+    /// The real icon for launcher `id`, or None (unknown id, nothing to extract, too big, slow). Never blocks the caller's runtime:
+    /// the shell call runs on a blocking worker with a timeout. Cached in memory, and on disk (next to `launch.json`) by file path + mtime.
+    pub async fn icon(self: &Arc<Self>, id: &str) -> Option<icon::Icon> {
+        let key = self.config().launchers.iter().find(|l| l.id == id).map(|l| format!("{id}:{:?}", l.target)).or_else(|| (id == JAM_ID).then(|| JAM_ID.to_string()))?;
+        if let Some((at, v)) = self.icons.lock().unwrap().get(&key) { if at.elapsed() < ICON_TTL { return v.clone() } }
+        let (me, i) = (self.clone(), id.to_string());
+        let got = tokio::time::timeout(ICON_TIMEOUT, tokio::task::spawn_blocking(move || me.icon_blocking(&i))).await;
+        if got.is_err() { tracing::warn!("launch: icon for {id} timed out") }
+        let v = got.ok().and_then(|r| r.ok()).flatten();
+        self.icons.lock().unwrap().insert(key, (Instant::now(), v.clone()));
+        v
+    }
+
+    fn icon_blocking(&self, id: &str) -> Option<icon::Icon> {
+        let (_, open, _) = self.resolve(id).ok()?;
+        let path = self.backend.icon_path(&open)?;
+        let mtime = std::fs::metadata(&path).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
+        let file = self.path.as_ref().and_then(|p| p.parent()).map(|d| d.join("icons").join(format!("{}.png", icon::fnv(format!("v1|{path}|{mtime}").as_bytes()))));
+        if let Some(i) = file.as_ref().and_then(|f| std::fs::read(f).ok()).and_then(icon::from_png) { return Some(i) }
+        let i = icon::encode(&self.backend.icon_pixels(&path)?)?;
+        if let Some(f) = file { let _ = f.parent().map(std::fs::create_dir_all); let _ = std::fs::write(f, &i.png); }
+        Some(i)
+    }
+
     /// Ordered launcher ids behind `id`, or None when it is neither a preset nor a launcher.
     fn expand(&self, id: &str) -> Option<Vec<String>> {
         let c = self.cfg.lock().unwrap();
@@ -300,12 +338,19 @@ fn check(c: &Config) -> Result<(), String> {
 pub async fn run_session(engine: Arc<Engine>, mut from_phone: mpsc::Receiver<Value>, to_phone: mpsc::Sender<Value>) {
     let mut changed = engine.subscribe();
     if to_phone.send(engine.catalog()).await.is_err() { return }
+    let sent: Arc<Mutex<HashMap<String, String>>> = Default::default(); // id -> hash this phone already has
+    #[allow(unused_assignments)] let mut _pusher = Pusher(Some(tokio::spawn(push_icons(engine.clone(), to_phone.clone(), sent.clone()))));
     loop {
         tokio::select! {
             m = from_phone.recv() => match m {
                 None => return,
                 Some(v) => match parse_request(&v) {
                     Some(Request::Run { id, req }) => { let (e, t) = (engine.clone(), to_phone.clone()); tokio::spawn(async move { e.run(&id, req, &t).await }); }
+                    Some(Request::IconGet { id, hash }) => {
+                        // Answered from the PC's own icon for that id, and only when the hash is the current one; nothing else is ever looked up.
+                        let (e, t) = (engine.clone(), to_phone.clone());
+                        tokio::spawn(async move { if let Some(i) = e.icon(&id).await.filter(|i| i.hash == hash) { let _ = t.send(i.message(&id)).await; } });
+                    }
                     Some(Request::Offers { req }) => {
                         let items: Vec<Value> = engine.offers().into_iter().map(|(id, name, icon, _)| json!({"id":id,"name":name,"icon":icon})).collect();
                         if to_phone.send(json!({"type":"offers","req":req,"items":items})).await.is_err() { return }
@@ -325,8 +370,30 @@ pub async fn run_session(engine: Arc<Engine>, mut from_phone: mpsc::Receiver<Val
                     None => tracing::debug!("launch: ignoring {v}"),
                 },
             },
-            c = changed.changed() => { if c.is_err() || to_phone.send(engine.catalog()).await.is_err() { return } }
+            c = changed.changed() => {
+                if c.is_err() || to_phone.send(engine.catalog()).await.is_err() { return }
+                _pusher = Pusher(Some(tokio::spawn(push_icons(engine.clone(), to_phone.clone(), sent.clone()))));
+            }
         }
+    }
+}
+
+/// Ends the icon task with the session (or when a newer catalog starts a new one).
+struct Pusher(Option<tokio::task::JoinHandle<()>>);
+impl Drop for Pusher { fn drop(&mut self) { if let Some(h) = self.0.take() { h.abort() } } }
+
+/// After a catalog: send each launcher's icon the phone does not have yet, one message each, within [`icon::MAX_TOTAL`].
+/// They go out on the module channel, behind acks and results, so a slow icon never delays a command.
+async fn push_icons(engine: Arc<Engine>, to: mpsc::Sender<Value>, sent: Arc<Mutex<HashMap<String, String>>>) {
+    let ids: Vec<String> = engine.catalog()["launchers"].as_array().into_iter().flatten().filter_map(|l| l["id"].as_str().map(String::from)).collect();
+    let mut total = 0;
+    for id in ids {
+        let Some(i) = engine.icon(&id).await else { continue };
+        if total + i.png.len() > icon::MAX_TOTAL { tracing::info!("launch: icon budget used up, {id} keeps its glyph"); continue }
+        total += i.png.len();
+        if sent.lock().unwrap().get(&id) == Some(&i.hash) { continue }
+        if to.send(i.message(&id)).await.is_err() { return }
+        sent.lock().unwrap().insert(id, i.hash);
     }
 }
 
@@ -508,5 +575,56 @@ mod tests {
         let r = loop { let v = tokio::time::timeout(Duration::from_secs(3), orx.recv()).await.unwrap().unwrap(); if v["type"] == "result" { break v } };
         assert_eq!((r["req"].as_str(), r["ok"].as_bool()), (Some("9"), Some(true)));
         assert_eq!(m.opened(), ["uri:spotify:"]);
+    }
+
+    async fn next_of(orx: &mut mpsc::Receiver<Value>, ty: &str) -> Value {
+        loop { let v = tokio::time::timeout(Duration::from_secs(5), orx.recv()).await.unwrap().unwrap(); if v["type"] == ty { return v } }
+    }
+
+    #[tokio::test]
+    async fn icons_follow_the_catalog_and_the_phone_can_ask_for_one_by_hash() {
+        use base64::Engine as _;
+        let (e, _m) = setup();
+        let (tx, rx) = mpsc::channel(8);
+        let (otx, mut orx) = mpsc::channel(64);
+        tokio::spawn(run_session(e, rx, otx));
+        assert_eq!(orx.recv().await.unwrap()["type"], "catalog", "the catalog is never held up by icons");
+        let ic = next_of(&mut orx, "icon").await;
+        assert_eq!(ic["id"], "spotify"); // the default list's other entries have no icon source in the mock
+        let png = base64::engine::general_purpose::STANDARD.decode(ic["png"].as_str().unwrap()).unwrap();
+        assert!(png.len() <= icon::MAX_BYTES && ic["w"].as_u64().unwrap() <= 64 && ic["h"].as_u64().unwrap() <= 64);
+        assert_eq!(icon::fnv(&png), ic["hash"]);
+        assert!(!ic.to_string().contains("mock-spotify") && !ic.to_string().contains("spotify:"), "no path or URL in an icon message");
+        // a wrong hash or an unknown id gets nothing; the right one gets the icon again
+        tx.send(json!({"type":"command","command":"launch.icon.get","id":"spotify","hash":"0000000000000000"})).await.unwrap();
+        tx.send(json!({"type":"command","command":"launch.icon.get","id":"C:\\x.exe","hash":ic["hash"]})).await.unwrap();
+        tx.send(json!({"type":"command","command":"launch.icon.get","id":"spotify","hash":ic["hash"]})).await.unwrap();
+        let again = next_of(&mut orx, "icon").await;
+        assert_eq!((&again["id"], &again["hash"]), (&ic["id"], &ic["hash"]));
+        assert!(tokio::time::timeout(Duration::from_millis(200), orx.recv()).await.is_err(), "wrong hash and unknown id sent nothing");
+    }
+
+    #[tokio::test]
+    async fn oversize_icons_are_dropped_and_the_catalog_still_works() {
+        let (e, m) = setup();
+        m.set_icon_px(600);
+        assert!(e.icon("spotify").await.is_none());
+        let (_tx, rx) = mpsc::channel(8);
+        let (otx, mut orx) = mpsc::channel(64);
+        tokio::spawn(run_session(e, rx, otx));
+        assert_eq!(orx.recv().await.unwrap()["type"], "catalog");
+        assert!(tokio::time::timeout(Duration::from_millis(300), orx.recv()).await.is_err(), "no icon message for a rejected bitmap");
+    }
+
+    #[tokio::test]
+    async fn icons_are_cached_on_disk_by_path_and_mtime() {
+        let d = tempfile::tempdir().unwrap();
+        let (m, f) = (Mock::new(), d.path().join("launch.json"));
+        let e = Engine::open(f.clone(), m.clone());
+        let a = e.icon("spotify").await.unwrap();
+        let n = std::fs::read_dir(d.path().join("icons")).unwrap().count();
+        assert_eq!(n, 1);
+        m.set_icon_px(600); // a fresh engine must not need the backend: the disk entry answers
+        assert_eq!(Engine::open(f, m).icon("spotify").await.unwrap(), a);
     }
 }

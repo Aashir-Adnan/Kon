@@ -148,7 +148,7 @@ class MainActivity : ComponentActivity() {
             { id, on -> disabled = if (on) disabled - id else disabled + id; store.disabledPages = disabled }, credits = { page = Page.Credits }, link = { page = Page.Link }) }
         val deckActions = remember { DeckActions(link.soundDeck) }
         val mediaActions = remember { MediaActions(link.media) }
-        val launchActions = remember { LaunchActions(link.launch::run, link.launch::dismissResult, link.launch::requestOffers, link.launch::add, link.launch::addLink, link.launch::remove, link.launch::move, link.launch::clearOp) }
+        val launchActions = remember { LaunchActions(link.launch::run, link.launch::dismissResult, link.launch::requestOffers, link.launch::add, link.launch::addLink, link.launch::remove, link.launch::move, link.launch::clearOp, link.launch::loadIcon) }
         val host = PageHost(deck, deckActions, media, mediaActions, garage, garageActions, claudeSessions, ClaudeActions(link.claude), launchSt, launchActions, match, remember { MatchActions(link.match) })
         var scanNow by remember { mutableStateOf(false) }
         val guide = @Composable { onScan: () -> Unit, onSkip: () -> Unit ->

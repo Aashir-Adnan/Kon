@@ -2229,11 +2229,14 @@ name = "launch"
 version = "0.5.6"
 dependencies = [
  "async-trait",
+ "base64 0.22.1",
+ "image",
  "serde",
  "serde_json",
  "tempfile",
  "tokio",
  "tracing",
+ "windows",
 ]
 
 [[package]]

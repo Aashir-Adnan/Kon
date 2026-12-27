@@ -5,6 +5,10 @@ import app.companion.proto.Ready
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 enum class ItemState { Launching, Launched, AlreadyRunning, Failed }
@@ -30,15 +34,19 @@ data class LaunchState(
     /** What the PC offers to add (ids and names only); null until asked. */
     val offers: List<LaunchItem>? = null,
     val lastOp: OpResult? = null,
+    /** Launcher id -> hash of the real icon we hold (PC pictures, see docs/protocol.md). Missing = draw the generic glyph. */
+    val icons: Map<String, String> = emptyMap(),
 )
 
 /**
  * One-tap launcher (protocol module "launch", docs/protocol.md). Security: this module sends only ids that the PC
  * listed in its catalog; paths, URLs and commands never exist on the phone.
  */
-class LaunchModule : Module {
+class LaunchModule(private val cache: IconCache? = null) : Module {
     override val name = "launch"
-    private val _state = MutableStateFlow(LaunchState())
+    private val _state = MutableStateFlow(LaunchState(icons = cache?.index().orEmpty()))
+    private val pics = object : LinkedHashMap<String, Bitmap>(16, .75f, true) { override fun removeEldestEntry(e: MutableMap.MutableEntry<String, Bitmap>) = size > 24 }
+    private val asked = HashSet<String>()
     val state: StateFlow<LaunchState> = _state
     @Volatile private var send: ((JSONObject) -> Unit)? = null
     private var req = 0
@@ -47,6 +55,7 @@ class LaunchModule : Module {
 
     override fun onDisconnected() {
         send = null
+        asked.clear()
         _state.update { it.copy(running = null) }
     }
 
@@ -63,6 +72,12 @@ class LaunchModule : Module {
                     LaunchPreset(id, p.optString("name", id), p.optString("icon", "app"), (0 until (its?.length() ?: 0)).map { its!!.optString(it) })
                 }
                 _state.update { it.copy(launchers = launchers, presets = presets) }
+            }
+            "icon" -> {
+                val id = msg.optString("id"); val hash = msg.optString("hash"); val b64 = msg.optString("png")
+                if (b64.length > IconLimits.MAX_B64) return
+                val png = runCatching { java.util.Base64.getMimeDecoder().decode(b64) }.getOrNull() ?: return
+                if (cache?.put(id, hash, png) == true) _state.update { it.copy(icons = it.icons + (id to hash)) }
             }
             "offers" -> _state.update { it.copy(offers = (msg.optJSONArray("items")?.let { a -> (0 until a.length()).mapNotNull { i -> a.optJSONObject(i)?.let(::item) } }) ?: emptyList()) }
             "result" -> if (msg.has("op")) {
@@ -90,6 +105,19 @@ class LaunchModule : Module {
     private fun item(o: JSONObject): LaunchItem? {
         val id = o.optString("id").ifEmpty { return null }
         return LaunchItem(id, o.optString("name", id), o.optString("icon", "app"))
+    }
+
+    /** The decoded icon for [id], or null (none held, unreadable). Decoded off the main thread; a bad file is dropped and asked for again once. */
+    suspend fun loadIcon(id: String): Bitmap? {
+        val hash = _state.value.icons[id] ?: return null
+        val key = "$id.$hash"
+        synchronized(pics) { pics[key] }?.let { return it }
+        val bmp = withContext(Dispatchers.IO) { cache?.get(id, hash)?.let { f -> runCatching { decodeIcon(f.readBytes()) }.getOrNull() } }
+        if (bmp != null) { synchronized(pics) { pics[key] = bmp }; return bmp }
+        cache?.drop(id, hash)
+        // ask for it by id + hash; the PC answers only with its current icon for that id
+        if (asked.add(key) && _state.value.launchers.any { it.id == id }) op("launch.icon.get", "id" to id, "hash" to hash)
+        return null
     }
 
     /** Ask the PC to run a preset or launcher. Ignored while one is running or when [id] is not in the catalog. */
@@ -121,3 +149,7 @@ class LaunchModule : Module {
     /** Page calls this once it has shown the result. */
     fun dismissResult() = _state.update { it.copy(result = null) }
 }
+
+/** Decodes a PNG that passed [iconAcceptable]; null otherwise. sampleSize 1 is safe because the dimensions are capped first. */
+fun decodeIcon(png: ByteArray): Bitmap? =
+    if (!iconAcceptable(png)) null else BitmapFactory.decodeByteArray(png, 0, png.size, BitmapFactory.Options().apply { inSampleSize = 1; inPreferredConfig = Bitmap.Config.ARGB_8888 })
