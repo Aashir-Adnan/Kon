@@ -28,6 +28,9 @@ pub struct Snapshot {
     pub names: Vec<(i64, String)>,
 }
 
+/// At most this many portraits (or misses) are remembered and fetched per PC run: a bound on client requests and memory.
+const MAX_PORTRAITS: usize = 400;
+
 pub struct League(watch::Sender<Snapshot>, std::sync::Mutex<Option<Lockfile>>, std::sync::Mutex<std::collections::HashMap<i64, Option<portrait::Portrait>>>);
 
 impl League {
@@ -94,6 +97,8 @@ impl League {
     /// The shrunk portrait of a champion, from the client's own icon (cached; None when the client has none).
     pub async fn portrait(&self, id: i64) -> Option<portrait::Portrait> {
         if let Some(p) = self.2.lock().unwrap().get(&id) { return p.clone() }
+        // bounds: real champion ids are small, and the cache (hits and misses) never holds more than MAX_PORTRAITS entries
+        if id > 10_000 || self.2.lock().unwrap().len() >= MAX_PORTRAITS { return None }
         let lf = self.1.lock().unwrap().clone()?;
         let p = lcu::fetch(&lf, &format!("/lol-game-data/assets/v1/champion-icons/{id}.png")).await.ok().flatten().and_then(|b| portrait::shrink(&b));
         self.2.lock().unwrap().insert(id, p.clone());
@@ -191,6 +196,8 @@ fn parse_cmd(v: &Value) -> Option<(&'static str, Cmd)> {
 pub async fn run_session(l: std::sync::Arc<League>, mut from_phone: mpsc::Receiver<Value>, to_phone: mpsc::Sender<Value>) {
     let mut rx = l.watch();
     let mut named = 0;
+    let pic_slots = std::sync::Arc::new(tokio::sync::Semaphore::new(4));
+    let pic_one = std::sync::Arc::new(tokio::sync::Mutex::new(()));
     loop {
         let (m, names) = { let s = rx.borrow_and_update(); (state_msg(&s), s.names.clone()) };
         if !names.is_empty() && names.len() != named { // once per phone: id -> name of every champion
@@ -209,8 +216,10 @@ pub async fn run_session(l: std::sync::Arc<League>, mut from_phone: mpsc::Receiv
                         tracing::info!("league: phone command {name}");
                         if let Cmd::Portraits(ids) = cmd {
                             // pictures travel apart from commands: a slow fetch never holds up a tap
-                            let (l, to) = (l.clone(), to_phone.clone());
-                            tokio::spawn(async move { for id in ids { let m = match l.portrait(id).await { Some(p) => p.message(id), None => json!({"type":"portrait","id":id,"missing":true}) }; if to.send(m).await.is_err() { return } } });
+                            // one fetch at a time per phone, and at most 4 queued requests: a flood of commands cannot flood the client
+                            let Ok(permit) = pic_slots.clone().try_acquire_owned() else { tracing::info!("league: portrait request dropped (busy)"); continue };
+                            let (l, to, one) = (l.clone(), to_phone.clone(), pic_one.clone());
+                            tokio::spawn(async move { let _permit = permit; let _one = one.lock().await; for id in ids { let m = match l.portrait(id).await { Some(p) => p.message(id), None => json!({"type":"portrait","id":id,"missing":true}) }; if to.send(m).await.is_err() { return } } });
                             continue;
                         }
                         let done = match cmd { Cmd::Accept => l.answer(true).await.map_err(|c| (c, None)), Cmd::Decline => l.answer(false).await.map_err(|c| (c, None)), Cmd::Find => l.find().await, Cmd::Champ(w) => l.champ_write(w).await, Cmd::Portraits(_) => unreachable!() };
