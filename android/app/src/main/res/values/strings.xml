@@ -179,7 +179,9 @@
     <string name="lg_game_t">In game</string>
     <string name="lg_over_t">Game over</string>
     <string name="lg_idle_t">Not in a queue</string>
-    <string name="lg_accept">Accept</string>
+    <string name="lg_accept">ACCEPT!</string>
+    <string name="lg_decline">DECLINE</string>
+    <string name="lg_ready_check">Ready check</string>
     <string name="lg_accept_desc">Accept match</string>
     <string name="lg_decline_desc">Decline match</string>
     <string name="lg_seconds">%1$ds</string>

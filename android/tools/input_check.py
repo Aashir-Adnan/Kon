@@ -42,7 +42,7 @@ CONTROLS = [
     (4, [], "content-desc", "Done", TAP, UI, "Edit"),
     (4, ["--es", "idle", "launch"], "text", "Add here", TAP, UI),  # opens edit mode
     (4, ["--es", "idle", "launch"], "content-desc", "Add", TAP, "launch:add", "~Add here"),
-    (5, [], "text", "Accept", TAP, "league:accept"),
+    (5, [], "text", "ACCEPT!", TAP, "league:accept"),
     (5, [], "content-desc", "Decline match (hold)", HOLD, "league:decline"),
     (6, [], "content-desc", "Guide", TAP, "garage:guide"),
     (6, [], "content-desc", "Check for updates", TAP, "garage:check"),

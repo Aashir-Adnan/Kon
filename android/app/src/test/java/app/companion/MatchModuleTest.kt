@@ -38,6 +38,15 @@ class MatchModuleTest {
         assertFalse(m.state.value.canAnswer)
     }
 
+    @Test fun queueClockStartsWhenTheQueueStartsAndStopsWhenItEnds() {
+        val m = MatchModule()
+        m.onMessage(st(true, "Lobby")); assertNull(m.state.value.queuedAt)
+        m.onMessage(st(true, "Matchmaking")); val t0 = m.state.value.queuedAt
+        assertNotNull(t0)
+        m.onMessage(st(true, "Matchmaking")); assertEquals(t0, m.state.value.queuedAt) // same queue: the clock keeps running
+        m.onMessage(st(true, "ReadyCheck")); assertNull(m.state.value.queuedAt)
+    }
+
     @Test fun leagueClosedAndLinkLossAreStatesNotErrors() {
         var over = 0
         val m = MatchModule({}, { over++ })

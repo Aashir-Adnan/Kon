@@ -24,6 +24,8 @@ data class MatchState(
     val answerError: String? = null,
     /** The client's ready-check state: InProgress while it can still be answered (ReadyCheck only). */
     val readyState: String? = null,
+    /** Wall-clock ms when the queue search began (phase went to Matchmaking on this phone); null outside the queue. */
+    val queuedAt: Long? = null,
 ) {
     val matchFound get() = running && phase == "ReadyCheck"
     /** The buttons are live: ready check in progress and not yet answered on either side. The LCU `timer` is not used: it can read 0 at the start (it counts up), which hid Accept. */
@@ -68,7 +70,8 @@ class MatchModule(private val onFound: () -> Unit = {}, private val onFoundOver:
     /** Alert once when a ready check starts, clear it when the ready check ends (any way). */
     private fun apply(n: MatchState) {
         val was = _state.value.matchFound
-        _state.value = n
+        val q = _state.value.queuedAt
+        _state.value = if (n.phase == "Matchmaking" && n.running) n.copy(queuedAt = q ?: System.currentTimeMillis()) else n
         if (n.matchFound && !was) onFound() else if (!n.matchFound && was) onFoundOver()
     }
 }
