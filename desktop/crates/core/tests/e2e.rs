@@ -367,3 +367,30 @@ async fn media_commands_report_failure_codes() {
     assert_eq!((last.command.as_str(), last.ok, last.code.as_deref()), ("media.bogus", false, Some("unknown-command")));
     assert!(app.state().transports.iter().any(|t| t.events.iter().any(|e| e.contains("media media.next: no-media-session"))));
 }
+
+/// Bluetooth is slow: a board's worth of pictures queues megabytes for the phone. A press sent behind
+/// them must still be acked at once (the phone's outbox and its "PC did not answer" timer wait on it),
+/// not after every picture already queued.
+#[tokio::test]
+async fn acks_are_not_queued_behind_bulk_output() {
+    let (_app, port, secret, _d) = start().await;
+    let (mut s, _) = Phone::connect(("127.0.0.1", port), &secret).await.unwrap();
+    let mut seen = vec![];
+    until(&mut s, &mut seen, |m| m["type"] == "welcome").await;
+    for i in 0..150 {
+        s.send(wrap("sounddeck", json!({"type":"command","id":format!("i{i}"),"command":"sound.image","args":{"soundId":"s1"}}))).await;
+    }
+    tokio::time::sleep(Duration::from_millis(1500)).await; // not reading: like a slow link, the desktop's queue fills
+    s.send(wrap("sounddeck", json!({"type":"command","id":"p1","command":"sound.press","args":{"soundId":"c1","pressId":"x"},"mid":"e-1"}))).await;
+    let mut before = 0;
+    timeout(Duration::from_secs(20), async {
+        loop {
+            let m = s.recv().await.unwrap();
+            if m["type"] == "ack" && m["mid"] == "e-1" { break }
+            if m["type"] == "result" && m["id"].as_str().is_some_and(|i| i.starts_with('i')) { before += 1 }
+        }
+    })
+    .await
+    .expect("no ack");
+    assert!(before < 60, "ack came after {before} of 150 queued pictures");
+}

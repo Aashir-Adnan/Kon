@@ -70,11 +70,19 @@ async fn session(app: &Arc<Companion>, mut io: Io, label: &str, transport: &'sta
 
     // Commands waiting for their module's `result` ((module, id) -> command, when): logged once it arrives.
     let open_cmds: Arc<Mutex<HashMap<(String, String), (String, Instant)>>> = Default::default();
-    // Single writer task; every sender goes through `out` so frames never interleave.
+    // Single writer task; every sender goes through `out` (module output) or `ctl` so frames never interleave.
+    // `ctl` (acks, pongs, refusals) goes first: on Bluetooth `out` can hold megabytes of pictures, and the phone
+    // times commands out on the ack. Unbounded so the read loop never waits; it holds one small frame per phone frame.
     let (out, mut out_rx) = mpsc::channel::<Value>(256);
+    let (ctl, mut ctl_rx) = mpsc::unbounded_channel::<Value>();
     let (app_w, phone_w, open_w) = (app.clone(), phone_id.clone(), open_cmds.clone());
     let writer = tokio::spawn(async move {
-        while let Some(m) = out_rx.recv().await {
+        loop {
+            let m = tokio::select! {
+                biased;
+                Some(m) = ctl_rx.recv() => m,
+                m = out_rx.recv() => match m { Some(m) => m, None => break },
+            };
             if m["type"] == "result" {
                 let (module, id) = (m["module"].as_str().unwrap_or_default(), m["id"].as_str().unwrap_or_default());
                 if let Some((cmd, _)) = open_w.lock().unwrap().remove(&(module.to_string(), id.to_string())) {
@@ -136,14 +144,14 @@ async fn session(app: &Arc<Companion>, mut io: Io, label: &str, transport: &'sta
         let (module, mut payload) = unwrap(msg);
         // At-least-once delivery from the phone across a transport switch: ack every `mid`, run each once.
         if let Some(mid) = payload.as_object_mut().and_then(|o| o.remove("mid")) {
-            let _ = out.send(wrap("core", json!({"type":"ack","mid":mid}))).await;
+            let _ = ctl.send(wrap("core", json!({"type":"ack","mid":mid})));
             if module != "core" && app.seen_before(&phone_id, &mid.to_string()) {
                 continue;
             }
         }
         match module.as_str() {
             "core" if payload["type"] == "ping" => {
-                let _ = out.send(wrap("core", json!({"type":"pong"}))).await;
+                let _ = ctl.send(wrap("core", json!({"type":"pong"})));
             }
             "core" => {}
             m => match to_mod.get(m) {
@@ -162,7 +170,7 @@ async fn session(app: &Arc<Companion>, mut io: Io, label: &str, transport: &'sta
                     if let Err(e) = tx.try_send(payload) {
                         let code = if matches!(e, mpsc::error::TrySendError::Full(_)) { "busy" } else { "unavailable" };
                         match (&cmd, id) {
-                            (Some(_), Some(id)) => { let _ = out.send(wrap(m, json!({"type":"result","id":id,"ok":false,"code":code}))).await; }
+                            (Some(_), Some(id)) => { let _ = ctl.send(wrap(m, json!({"type":"result","id":id,"ok":false,"code":code}))); }
                             (Some(c), None) => app.command_done(&phone_id, transport, m, c, Some(code)),
                             _ => {}
                         }
@@ -175,6 +183,7 @@ async fn session(app: &Arc<Companion>, mut io: Io, label: &str, transport: &'sta
     drop(to_mod); // closes module sessions (SoundDeck upstream releases held presses)
     tasks.abort_all();
     drop(out);
+    drop(ctl);
     let _ = writer.await;
     app.phone_connected(&phone_id, transport, false);
     res

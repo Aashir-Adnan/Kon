@@ -129,7 +129,8 @@ impl Shared {
             "library.get" => Ok(Some(library(&self.st.lock().unwrap().active))),
             "sound.image" => {
                 s("soundId").ok_or("invalid-args")?;
-                Ok(Some(json!({"image":null})))
+                // the real Studio sends the picture as a data URL; this size makes a board of them real bulk on a slow link
+                Ok(Some(json!({"image": format!("data:image/png;base64,{}", "A".repeat(256 * 1024))})))
             }
             "setting.set" | "setting.toggle" => {
                 let key = a.get("key").and_then(Value::as_str).ok_or("invalid-args")?;
