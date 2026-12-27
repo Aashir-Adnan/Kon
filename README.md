@@ -79,7 +79,7 @@ More pages:
 - **Claude Code monitor:** see what Claude Code is doing on the PC, with notifications. Prompts and file contents never go to the phone.
 - **Launcher:** Discord, your browser of choice and Spotify in one tap, with the real app icons from your PC, an Edit tile to change the list, and joining a Spotify Jam from an invite link. The phone sends only ids, never paths or commands.
 - **Clock:** an always-on analog clock face with the day and date.
-- **League of Legends:** shows the queue state (lobby, queue, champion select, in game). On a match found it offers Accept and Decline, only when you tap them. **Known issues:** the client is sometimes shown as "sleeping" when it is open, and the Accept button is missing on a match found; both are being fixed.
+- **League of Legends:** shows the queue state (lobby, queue, champion select, in game). In the lobby it offers Find match; on a match found it offers Accept and Decline. Each happens only when you tap it. **Known issues:** the client is sometimes shown as "sleeping" when it is open, and the Accept button is missing on a match found; both are being fixed.
 
 ## In development
 
@@ -91,7 +91,7 @@ Not released yet, no dates promised:
 **Limits, stated plainly**
 - Windows is the target. USB is **not working yet** (Wi-Fi and Bluetooth are the links). Wi-Fi only works on your local network, never over the internet.
 - Spotify Jams can only be *joined* through an invite link: Spotify offers no way to create, name, start or stop a Jam from outside.
-- Valorant match alerts are not supported. League's Accept will only ever happen when you tap it, never automatically.
+- Valorant match alerts are not supported. League's Find match, Accept and Decline will only ever happen when you tap them, never automatically.
 
 ## How it works
 

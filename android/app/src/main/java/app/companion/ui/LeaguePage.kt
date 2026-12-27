@@ -54,8 +54,8 @@ import app.companion.match.MatchState
 import app.companion.scenery.*
 import app.companion.ui.theme.Tokens
 
-class MatchActions(val accept: () -> Unit = {}, val decline: () -> Unit = {}) {
-    constructor(m: MatchModule) : this(m::accept, m::decline)
+class MatchActions(val accept: () -> Unit = {}, val decline: () -> Unit = {}, val find: () -> Unit = {}) {
+    constructor(m: MatchModule) : this(m::accept, m::decline, m::find)
 }
 
 enum class Tone { Dim, Calm, Queue, Alert, Ok }
@@ -117,7 +117,8 @@ private fun Centre(m: MatchState, v: LeagueView, a: MatchActions) {
                 if (m.phase == "Matchmaking" && m.queuedAt != null) Elapsed(m.queuedAt)
             }
         }
-        m.answerError?.let { Body(stringResource(if (it == "not-pending") R.string.lg_err_late else R.string.lg_err_fail), color = Deck.danger, size = 13.sp) }
+        if (m.canFind) GoldButton(stringResource(R.string.lg_find), a.find, Modifier.widthIn(min = 150.dp).height(40.dp))
+        m.answerError?.let { Body(stringResource(when (it) { "not-pending" -> R.string.lg_err_late; "not-in-lobby" -> R.string.lg_err_lobby; "refused" -> R.string.lg_err_refused; else -> R.string.lg_err_fail }), color = Deck.danger, size = 13.sp) }
     }
 }
 
@@ -147,17 +148,22 @@ private fun ReadyCheck(a: MatchActions) {
                         letterSpacing = 2.sp, maxLines = 1, modifier = Modifier.padding(top = 6.dp))
                     Text(stringResource(R.string.lg_ready_check), color = Color(0xFF9AA4B0), fontSize = 11.sp, letterSpacing = 1.sp, maxLines = 1)
                 }
-                Box(Modifier.align(Alignment.BottomCenter).offset(y = 20.dp).widthIn(min = 150.dp).height(40.dp).semantics(mergeDescendants = true) { role = Role.Button }
-                    .pressable(onTap = a.accept).background(Teal, RoundedCornerShape(4.dp)).border(2.dp, Gold, RoundedCornerShape(4.dp)).padding(2.dp)
-                    .border(1.dp, GoldDk, RoundedCornerShape(3.dp)), Alignment.Center) {
-                    Text(stringResource(R.string.lg_accept), color = Cream, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 17.sp, letterSpacing = 2.sp)
-                }
+                GoldButton(stringResource(R.string.lg_accept), a.accept, Modifier.align(Alignment.BottomCenter).offset(y = 20.dp).widthIn(min = 150.dp).height(40.dp))
             }
             Box(Modifier.padding(top = 30.dp), Alignment.Center) {
                 HoldButton(null, stringResource(R.string.lg_decline_desc), a.decline, Modifier.size(width = 96.dp, height = 28.dp), bg = Color(0xFF14202E), showFill = true)
                 Text(stringResource(R.string.lg_decline), Modifier.clearAndSetSemantics {}, color = Cream, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 11.sp, letterSpacing = 1.sp)
             }
         }
+    }
+}
+
+/** The popup's wide dark-teal button with a gold double border (Accept, Find match). Tap only. */
+@Composable
+private fun GoldButton(text: String, onTap: () -> Unit, modifier: Modifier) {
+    Box(modifier.semantics(mergeDescendants = true) { role = Role.Button }.pressable(onTap = onTap).background(Teal, RoundedCornerShape(4.dp))
+        .border(2.dp, Gold, RoundedCornerShape(4.dp)).padding(2.dp).border(1.dp, GoldDk, RoundedCornerShape(3.dp)), Alignment.Center) {
+        Text(text, color = Cream, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 17.sp, letterSpacing = 2.sp)
     }
 }
 

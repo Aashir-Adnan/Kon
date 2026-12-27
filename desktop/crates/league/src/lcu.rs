@@ -11,6 +11,7 @@ const PHASE_URI: &str = "/lol-gameflow/v1/gameflow-phase";
 const READY_URI: &str = "/lol-matchmaking/v1/ready-check";
 pub(crate) const READY_ACCEPT: &str = "/lol-matchmaking/v1/ready-check/accept";
 pub(crate) const READY_DECLINE: &str = "/lol-matchmaking/v1/ready-check/decline";
+pub(crate) const SEARCH: &str = "/lol-lobby/v2/lobby/matchmaking/search";
 
 /// `name:pid:port:password:protocol`, written by the League client while it runs.
 #[derive(Clone, Debug, PartialEq)]
@@ -139,13 +140,20 @@ async fn open(lf: &Lockfile) -> Result<Stream, Box<dyn std::error::Error + Send 
 
 /// GET `path` as JSON. HTTP/1.0 + close, so the body is never chunked. None on any non-2xx.
 async fn get(lf: &Lockfile, path: &str) -> Result<Option<Value>, Box<dyn std::error::Error + Send + Sync>> {
-    request(lf, "GET", path).await.map(|r| r.1)
+    request(lf, "GET", path).await.map(|r| if r.0 { r.1 } else { None })
 }
 
-/// The only write the watcher ever does: answer the pending ready check, when the phone user tapped
-/// Accept/Decline. `accept` false = decline. Returns whether the client said 2xx.
+/// A write the watcher can do: answer the pending ready check, when the phone user tapped
+/// Accept/Decline (the others: `start_queue`). `accept` false = decline. Returns whether the client said 2xx.
 pub async fn answer_ready_check(lf: &Lockfile, accept: bool) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
     Ok(request(lf, "POST", if accept { READY_ACCEPT } else { READY_DECLINE }).await?.0)
+}
+
+/// The other write: start the queue from the lobby, when the phone user tapped "Find match". Ok(()) if the client
+/// accepted; Err(text) with the client's own reason when it refused (not the party leader, lobby not ready, ...).
+pub async fn start_queue(lf: &Lockfile) -> Result<Result<(), String>, Box<dyn std::error::Error + Send + Sync>> {
+    let (ok, body) = request(lf, "POST", SEARCH).await?;
+    Ok(if ok { Ok(()) } else { Err(body.and_then(|b| b["message"].as_str().map(String::from)).unwrap_or_else(|| "refused".into())) })
 }
 
 async fn request(lf: &Lockfile, method: &str, path: &str) -> Result<(bool, Option<Value>), Box<dyn std::error::Error + Send + Sync>> {
@@ -161,7 +169,7 @@ async fn request(lf: &Lockfile, method: &str, path: &str) -> Result<(bool, Optio
         }
     }
     let (ok, body) = parse_http(&buf, true).ok_or("no HTTP response from the client")?;
-    Ok((ok, if ok { serde_json::from_slice(&body).ok() } else { None }))
+    Ok((ok, serde_json::from_slice(&body).ok())) // the body is kept on errors too: the client says why it refused
 }
 
 /// (2xx?, body) once `buf` holds a whole HTTP response (Content-Length or chunked), or at `eof` with whatever arrived.

@@ -181,6 +181,9 @@
     <string name="lg_idle_t">Not in a queue</string>
     <string name="lg_accept">ACCEPT!</string>
     <string name="lg_decline">DECLINE</string>
+    <string name="lg_find">FIND MATCH</string>
+    <string name="lg_err_lobby">Not in a lobby any more</string>
+    <string name="lg_err_refused">League wouldn\'t start the queue (only the party leader can)</string>
     <string name="lg_ready_check">Ready check</string>
     <string name="lg_accept_desc">Accept match</string>
     <string name="lg_decline_desc">Decline match</string>

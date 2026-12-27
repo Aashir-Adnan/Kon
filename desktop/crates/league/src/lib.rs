@@ -1,7 +1,7 @@
 //! Read-only League of Legends watcher. Talks to the local League Client API (LCU, 127.0.0.1,
 //! credentials from the client's own `lockfile`) and READS the gameflow phase and ready-check state.
-//! The single write it can do is accept/decline of a PENDING ready check, only when the phone user
-//! taps the button (`League::answer`); never automatic, never queues or changes anything else.
+//! The only writes it can do are accept/decline of a PENDING ready check (`League::answer`) and starting the
+//! queue from the lobby (`League::find`), each only when the phone user taps the button; never automatic.
 //! Riot calls the LCU "not officially supported for use with third party applications": see
 //! .claude/knowledge/riot.md.
 use std::{path::PathBuf, time::Duration};
@@ -49,6 +49,20 @@ impl League {
         match lcu::answer_ready_check(&lf, accept).await {
             Ok(true) => Ok(()),
             _ => Err("failed"),
+        }
+    }
+    /// Start the queue (the lobby's "Find match"). Only called for a phone tap, and only in the Lobby phase; one POST, no retry.
+    /// `Err("refused")` when the client says no (not the party leader, lobby not startable).
+    pub async fn find(&self) -> Result<(), &'static str> {
+        let s = self.snapshot();
+        if !s.running || s.phase != Phase::Lobby {
+            return Err("not-in-lobby");
+        }
+        let lf = self.1.lock().unwrap().clone().ok_or("not-running")?;
+        match lcu::start_queue(&lf).await {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(why)) => { tracing::info!("league: the client refused to start the queue: {why}"); Err("refused") }
+            Err(_) => Err("failed"),
         }
     }
     fn set(&self, s: Snapshot) {
@@ -116,13 +130,13 @@ fn state_msg(s: &Snapshot) -> Value {
     json!({"type":"state","running":s.running,"phase":s.phase.as_str(),"ready":ready})
 }
 
-/// Phone payload `{"type":"command","command":"match.accept"|"match.decline"}`; anything else is ignored.
-fn parse_answer(v: &Value) -> Option<bool> {
+/// Phone payload `{"type":"command","command":"match.accept"|"match.decline"|"match.find"}`; anything else is ignored.
+fn parse_cmd(v: &Value) -> Option<&'static str> {
     if v["type"] != "command" { return None }
-    match v["command"].as_str()? { "match.accept" => Some(true), "match.decline" => Some(false), _ => None }
+    match v["command"].as_str()? { "match.accept" => Some("match.accept"), "match.decline" => Some("match.decline"), "match.find" => Some("match.find"), _ => None }
 }
 
-/// One phone: the current state at once, then every change. Read-only: phone messages are ignored.
+/// One phone: the current state at once, then every change. Phone messages other than the three commands are ignored.
 pub async fn run_session(l: std::sync::Arc<League>, mut from_phone: mpsc::Receiver<Value>, to_phone: mpsc::Sender<Value>) {
     let mut rx = l.watch();
     loop {
@@ -134,10 +148,10 @@ pub async fn run_session(l: std::sync::Arc<League>, mut from_phone: mpsc::Receiv
                 m = from_phone.recv() => match m {
                     None => return, // phone gone
                     // The only way anything is ever sent to the client: an explicit tap on the phone.
-                    Some(v) => if let Some(accept) = parse_answer(&v) {
-                        let r = match l.answer(accept).await { Ok(()) => json!({"ok":true}), Err(code) => json!({"ok":false,"code":code}) };
-                        let cmd = if accept { "match.accept" } else { "match.decline" };
-                        let mut r = r; r["type"] = "result".into(); r["command"] = cmd.into();
+                    Some(v) => if let Some(cmd) = parse_cmd(&v) {
+                        let done = match cmd { "match.accept" => l.answer(true).await, "match.decline" => l.answer(false).await, _ => l.find().await };
+                        let mut r = match done { Ok(()) => json!({"ok":true}), Err(code) => json!({"ok":false,"code":code}) };
+                        r["type"] = "result".into(); r["command"] = cmd.into();
                         if to_phone.send(r).await.is_err() { return }
                     },
                 },
@@ -264,6 +278,56 @@ mod tests {
         until(&mut rx, |s| s.ready.as_ref().is_some_and(|r| r.response == "None")).await;
         assert_eq!(l.answer(false).await, Ok(()));
         assert_eq!(lcu.answers(), (1, 1));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn find_match_only_on_a_phone_tap_and_only_in_the_lobby() {
+        let dir = std::env::temp_dir().join(format!("kon-league-find-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let lcu = mock::Lcu::start(&dir).await;
+        let l = League::start(vec![dir.clone()]);
+        let mut rx = l.watch();
+        let (tx, prx) = mpsc::channel(8);
+        let (otx, mut orx) = mpsc::channel(32);
+        tokio::spawn(run_session(l.clone(), prx, otx));
+        until(&mut rx, |s| s.running).await;
+        async fn result(orx: &mut mpsc::Receiver<Value>) -> Value { loop { let m = orx.recv().await.unwrap(); if m["type"] == "result" { return m } } }
+
+        // not in the lobby: refused here, nothing reaches the client
+        for ph in ["None", "Matchmaking", "ReadyCheck", "ChampSelect", "InProgress"] {
+            lcu.set_phase(ph);
+            until(&mut rx, |s| s.phase.as_str() == ph).await;
+            assert_eq!(l.find().await, Err("not-in-lobby"), "{ph}");
+        }
+        assert_eq!(lcu.searches(), 0);
+
+        // in the lobby with no phone command (and with other commands): no POST, ever
+        lcu.set_phase("Lobby");
+        until(&mut rx, |s| s.phase == Phase::Lobby).await;
+        tx.send(json!({"type":"command","command":"sound.press"})).await.unwrap();
+        tx.send(json!({"type":"state","command":"match.find"})).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(lcu.searches(), 0);
+
+        // the client refuses (not the party leader): a short code, nothing started, no retry
+        lcu.set_refuse_search(true);
+        tx.send(json!({"type":"command","command":"match.find"})).await.unwrap();
+        let r = result(&mut orx).await;
+        assert_eq!((r["command"].clone(), r["ok"].clone(), r["code"].clone()), (json!("match.find"), json!(false), json!("refused")));
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        assert_eq!(lcu.searches(), 0);
+
+        // the tap: exactly one POST, then the queue state follows
+        lcu.set_refuse_search(false);
+        tx.send(json!({"type":"command","command":"match.find"})).await.unwrap();
+        let r = result(&mut orx).await;
+        assert_eq!(r["ok"], true);
+        assert_eq!(lcu.searches(), 1);
+        until(&mut rx, |s| s.phase == Phase::Matchmaking).await;
+        assert_eq!(l.find().await, Err("not-in-lobby")); // a second tap does nothing
+        assert_eq!(lcu.searches(), 1);
         std::fs::remove_dir_all(&dir).ok();
     }
 }

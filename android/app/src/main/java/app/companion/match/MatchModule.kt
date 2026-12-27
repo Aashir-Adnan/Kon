@@ -27,6 +27,8 @@ data class MatchState(
     /** Wall-clock ms when the queue search began (phase went to Matchmaking on this phone); null outside the queue. */
     val queuedAt: Long? = null,
 ) {
+    /** "Find match" is offered: League open and the player is in a lobby, not yet queued. */
+    val canFind get() = running && phase == "Lobby"
     val matchFound get() = running && phase == "ReadyCheck"
     /** The buttons are live: ready check in progress and not yet answered on either side. The LCU `timer` is not used: it can read 0 at the start (it counts up), which hid Accept. */
     val canAnswer get() = matchFound && readyState == "InProgress" && response == "None"
@@ -60,6 +62,13 @@ class MatchModule(private val onFound: () -> Unit = {}, private val onFoundOver:
     /** Accept the ready check. Only ever called from the user's tap on the button; does nothing unless a ready check is pending. */
     fun accept() = answer("match.accept")
     fun decline() = answer("match.decline")
+    /** Start the queue from the lobby. Only ever called from the user's tap on "Find match"; does nothing outside the Lobby phase. */
+    fun find() {
+        val s = send ?: return
+        if (!_state.value.canFind) return
+        _state.update { it.copy(answerError = null) }
+        runCatching { s(JSONObject().put("type", "command").put("command", "match.find")) }
+    }
     private fun answer(cmd: String) {
         val s = send ?: return
         if (!_state.value.canAnswer) return

@@ -57,8 +57,8 @@ class DemoActivity : ComponentActivity() {
         val now = System.currentTimeMillis()
         val claude = ClaudeState(sessions = listOf(ClaudeSession("1", "Companion-App", ClaudeKind.Working, "Edit", now - 71_000), ClaudeSession("2", "sound-deck-studio", ClaudeKind.Waiting, null, now - 24_000),
             ClaudeSession("3", "website", ClaudeKind.Finished, null, now - 300_000)).let { if (intent.getBooleanExtra("noclaude", false) || "hooks" in idle || "claude" in idle) emptyList() else it }, hooks = if ("hooks" in idle) "not-installed" else "installed")
-        val matchDemo = when (intent.getStringExtra("match")) { // --es match closed|queue|found|accepted|game
-            "closed" -> MatchState(); "queue" -> MatchState(running = true, phase = "Matchmaking", queuedAt = System.currentTimeMillis() - 83_000); "game" -> MatchState(running = true, phase = "InProgress")
+        val matchDemo = when (intent.getStringExtra("match")) { // --es match closed|lobby|queue|found|accepted|game
+            "closed" -> MatchState(); "lobby" -> MatchState(running = true, phase = "Lobby"); "queue" -> MatchState(running = true, phase = "Matchmaking", queuedAt = System.currentTimeMillis() - 83_000); "game" -> MatchState(running = true, phase = "InProgress")
             "accepted" -> MatchState(running = true, phase = "ReadyCheck", timer = 6, response = "Accepted", readyState = "InProgress")
             else -> MatchState(running = true, phase = "ReadyCheck", timer = 8, response = "None", readyState = "InProgress")
         }
@@ -73,7 +73,7 @@ class DemoActivity : ComponentActivity() {
                     setPage = { id, on -> hit("garage:page"); off = if (on) off - id else off + id }, credits = { hit("garage:credits") }),
                 claude = claude, claudeActions = ClaudeActions(installHooks = { hit("claude:hooks") }),
                 launch = launch, launchActions = LaunchActions(icon = { id -> demoIcon(id) }, run = { hit("launch:run") }, offers = { hit("launch:add") }, remove = { hit("launch:remove") }),
-                match = matchDemo, matchActions = MatchActions(accept = { hit("league:accept") }, decline = { hit("league:decline") }))
+                match = matchDemo, matchActions = MatchActions(accept = { hit("league:accept") }, decline = { hit("league:decline") }, find = { hit("league:find") }))
             val tagged = HomePages // HomeScreen tags each page with its id
             CompanionTheme { Surface(Modifier.semantics { testTagsAsResourceId = true }, color = Deck.bg) { Box(Modifier.fillMaxSize()) {
                 HomeScreen(host, enabledPages(tagged, off), intent.getIntExtra("page", 0))

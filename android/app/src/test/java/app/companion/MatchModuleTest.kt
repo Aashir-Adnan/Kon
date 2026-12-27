@@ -38,6 +38,20 @@ class MatchModuleTest {
         assertFalse(m.state.value.canAnswer)
     }
 
+    @Test fun findMatchOnlyInTheLobbyAndOnlyOnTap() {
+        val sent = mutableListOf<JSONObject>()
+        val m = MatchModule()
+        m.onReady(Ready(listOf("match"), null, "t", 1, JSONObject().put("match", JSONObject().put("status", "connected")))) { sent += it }
+        m.onMessage(st(true, "Lobby"))
+        assertTrue(m.state.value.canFind); assertTrue(sent.isEmpty())   // offered, never sent by itself
+        m.find(); assertEquals(listOf("match.find"), sent.map { it.getString("command") })
+        for (ph in listOf("None", "Matchmaking", "ReadyCheck", "InProgress")) { m.onMessage(st(true, ph)); assertFalse(ph, m.state.value.canFind); m.find() }
+        assertEquals(1, sent.size)
+        m.onMessage(st(false, "Lobby")); assertFalse(m.state.value.canFind)  // League closed
+        m.onMessage(JSONObject("""{"type":"result","command":"match.find","ok":false,"code":"refused"}"""))
+        assertEquals("refused", m.state.value.answerError)
+    }
+
     @Test fun queueClockStartsWhenTheQueueStartsAndStopsWhenItEnds() {
         val m = MatchModule()
         m.onMessage(st(true, "Lobby")); assertNull(m.state.value.queuedAt)

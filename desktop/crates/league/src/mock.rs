@@ -10,6 +10,8 @@ struct State {
     phase: String,
     ready: Option<(String, f64, String)>, // ready-check state, timer, playerResponse
     accepts: u32,
+    searches: u32,
+    refuse_search: bool,
     declines: u32,
 }
 fn ready_json(r: &(String, f64, String)) -> String {
@@ -29,7 +31,7 @@ impl Lcu {
         let port = l.local_addr().unwrap().port();
         let lockfile = dir.join("lockfile");
         std::fs::write(&lockfile, format!("LeagueClient:1:{port}:{PW}:http")).unwrap();
-        let me = Arc::new(Self { state: Arc::new(Mutex::new(State { phase: "None".into(), ready: None, accepts: 0, declines: 0 })), ev: broadcast::channel(64).0, stop: watch::channel(false).0, lockfile });
+        let me = Arc::new(Self { state: Arc::new(Mutex::new(State { phase: "None".into(), ready: None, accepts: 0, searches: 0, refuse_search: false, declines: 0 })), ev: broadcast::channel(64).0, stop: watch::channel(false).0, lockfile });
         let bg = me.clone();
         tokio::spawn(async move {
             let mut stop = bg.stop.subscribe();
@@ -52,6 +54,14 @@ impl Lcu {
         let _ = self.ev.send(format!(r#"[8,"OnJsonApiEvent_lol-matchmaking_v1_ready-check",{{"data":{j},"eventType":"Update","uri":"/lol-matchmaking/v1/ready-check"}}]"#));
     }
     /// How many accept / decline calls the "client" honoured.
+    /// Make the "client" refuse to start the queue (a non-leader).
+    pub fn set_refuse_search(&self, v: bool) {
+        self.state.lock().unwrap().refuse_search = v;
+    }
+    /// How many "start the queue" calls the "client" honoured.
+    pub fn searches(&self) -> u32 {
+        self.state.lock().unwrap().searches
+    }
     pub fn answers(&self) -> (u32, u32) {
         let s = self.state.lock().unwrap();
         (s.accepts, s.declines)
@@ -112,6 +122,12 @@ impl Lcu {
                 _ => None,
             }
         };
+        if text.starts_with("POST ") && path == "/lol-lobby/v2/lobby/matchmaking/search" {
+            // like the real client: only from a lobby, and (mock rule) only the party leader: `refuse_search`
+            let ok = { let mut st = self.state.lock().unwrap(); let ok = st.phase == "Lobby" && !st.refuse_search; if ok { st.searches += 1; st.phase = "Matchmaking".into(); let _ = self.ev.send(r#"[8,"OnJsonApiEvent_lol-gameflow_v1_gameflow-phase",{"data":"Matchmaking","eventType":"Update","uri":"/lol-gameflow/v1/gameflow-phase"}]"#.to_string()); } ok };
+            let _ = s.write_all(if ok { "HTTP/1.0 204 No Content\r\n\r\n" } else { "HTTP/1.0 400 Bad Request\r\nContent-Type: application/json\r\n\r\n{\"message\":\"Only the party leader can start\"}" }.as_bytes()).await;
+            return;
+        }
         if text.starts_with("POST ") {
             // like the real client: only a pending ready check can be answered, else 409
             let accept = path == "/lol-matchmaking/v1/ready-check/accept";
