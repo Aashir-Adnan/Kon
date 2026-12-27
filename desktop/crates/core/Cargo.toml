@@ -30,6 +30,8 @@ gethostname = "1"
 dirs = "6"
 tempfile = "3"
 base64 = { workspace = true }
+mdns-sd = "0.23.1"
+if-addrs = "0.15"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 bluer = { version = "0.17", features = ["rfcomm", "bluetoothd"] }

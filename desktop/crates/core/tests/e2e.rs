@@ -6,12 +6,15 @@ use std::{sync::Arc, time::Duration};
 use tokio::{net::TcpStream, time::timeout};
 
 async fn start() -> (Arc<Companion>, u16, Vec<u8>, tempfile::TempDir) {
-    start_full(None).await
+    start_with(None).await
 }
-async fn start_full(media: Option<Arc<dyn media::Backend>>) -> (Arc<Companion>, u16, Vec<u8>, tempfile::TempDir) {
+async fn start_with(lan: Option<u16>) -> (Arc<Companion>, u16, Vec<u8>, tempfile::TempDir) {
+    start_full(lan, None).await
+}
+async fn start_full(lan: Option<u16>, media: Option<Arc<dyn media::Backend>>) -> (Arc<Companion>, u16, Vec<u8>, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-    let app = Companion::start(Config { data_dir: dir.path().into(), version: "test".into(), mock: true, dev_tcp: Some(port), media }).await.unwrap();
+    let app = Companion::start(Config { data_dir: dir.path().into(), version: "test".into(), mock: true, dev_tcp: Some(port), lan, media }).await.unwrap();
     let secret = unb64(serde_json::from_str::<protocol::PairingPayload>(&app.dev_pairing_json().unwrap()).unwrap().secret.as_str()).unwrap();
     for _ in 0..50 {
         if app.state().transports.iter().any(|t| t.name == "tcp-dev" && t.ok) { break }
@@ -245,7 +248,7 @@ async fn legacy_unencrypted_handshake_is_refused_over_tcp() {
     let (_app, port, secret, _d) = start().await;
     let mut s = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
     assert!(client_handshake_legacy(&mut s, &secret).await.is_err());
-    assert!(companion_core::session::requires_secure("tcp-dev"));
+    assert!(companion_core::session::requires_secure("wifi") && companion_core::session::requires_secure("tcp-dev"));
     assert!(!companion_core::session::requires_secure("bluetooth")); // v0.4.x phones keep working over Bluetooth
 }
 
@@ -289,6 +292,58 @@ async fn replayed_command_after_reconnect_runs_once_and_is_acked_again() {
     assert!(!seen.iter().any(|m| m.get("mid").is_some() && m["type"] != "ack"), "mid leaked into module traffic");
 }
 
+/// The Wi-Fi transport end to end on this machine's LAN address: DNS-SD advert -> resolve by PC
+/// name -> encrypted session. Skipped when the machine has no private IPv4 address.
+#[tokio::test]
+async fn wifi_is_advertised_resolved_by_name_and_encrypted() {
+    let has_lan = if_addrs_present();
+    if !has_lan {
+        eprintln!("skipped: no private IPv4 interface");
+        return;
+    }
+    let (app, _p, secret, _d) = start_with(Some(0)).await;
+    let wifi = loop {
+        let w = app.state().transports.into_iter().find(|t| t.name == "wifi");
+        if let Some(w) = w.filter(|w| w.ok) { break w }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    };
+    assert!(!wifi.detail.contains("127.0.0.1") && !wifi.detail.contains("0.0.0.0"), "bound beyond the LAN: {}", wifi.detail);
+    let port: u16 = wifi.detail.split([',', ' ']).next().unwrap().rsplit(':').next().unwrap().parse().unwrap();
+    assert_eq!(app.begin_pairing().unwrap().payload.lan, Some(port), "QR carries the Wi-Fi port");
+
+    let d = mdns_sd::ServiceDaemon::new().unwrap();
+    let rx = d.browse(protocol::MDNS_SERVICE).unwrap();
+    let name = app.state().pc_name;
+    let info = timeout(Duration::from_secs(10), async {
+        loop {
+            if let Ok(mdns_sd::ServiceEvent::ServiceResolved(i)) = rx.recv_async().await {
+                if i.get_fullname().starts_with(&name) && i.get_port() == port { return i }
+            }
+        }
+    })
+    .await
+    .expect("advert not resolved");
+    assert_eq!(info.get_property_val_str("v"), Some("2"));
+    assert!(info.get_properties().iter().all(|p| !p.val_str().contains(&protocol::b64(&secret))), "secret in TXT");
+    let ip = *info.get_addresses_v4().iter().next().unwrap();
+    let _ = d.shutdown();
+    let (s, ready) = Phone::connect((ip, port), &secret).await.unwrap();
+    assert_eq!(ready["ack"], true);
+    assert!(app.state().transports.iter().find(|t| t.name == "wifi").unwrap().events.iter().any(|e| e.contains("(encrypted)")));
+    assert_eq!(app.state().phones[0].via, Some("wifi"), "desktop shows which transport the phone is on");
+    // plaintext legacy auth is refused on Wi-Fi
+    let mut raw = TcpStream::connect((ip, port)).await.unwrap();
+    assert!(client_handshake_legacy(&mut raw, &secret).await.is_err());
+    drop(s);
+}
+
+fn if_addrs_present() -> bool {
+    std::net::UdpSocket::bind("0.0.0.0:0").and_then(|s| { s.connect("192.168.255.255:9")?; s.local_addr() }).is_ok_and(|a| match a.ip() {
+        std::net::IpAddr::V4(ip) => companion_core::transport::wifi::lan_scope(ip),
+        _ => false,
+    })
+}
+
 /// Stand-in for the real Windows backend: every SMTC/Core Audio call takes real time (the mock is
 /// instant), and it can fail like Windows does when no app has a media session.
 struct SlowMedia {
@@ -327,7 +382,7 @@ fn slow_media(ms: u64, no_session: bool) -> Arc<SlowMedia> {
 #[tokio::test]
 async fn a_slow_media_backend_does_not_hold_up_pad_presses() {
     let m = slow_media(150, false);
-    let (app, port, secret, _d) = start_full(Some(m.clone())).await;
+    let (app, port, secret, _d) = start_full(None, Some(m.clone())).await;
     let (mut s, _) = Phone::connect(("127.0.0.1", port), &secret).await.unwrap();
     let mut seen = vec![];
     until(&mut s, &mut seen, |m| m["type"] == "welcome").await;
@@ -354,7 +409,7 @@ async fn a_slow_media_backend_does_not_hold_up_pad_presses() {
 /// Media commands answer with a result, so the phone can say why nothing happened.
 #[tokio::test]
 async fn media_commands_report_failure_codes() {
-    let (app, port, secret, _d) = start_full(Some(slow_media(0, true))).await;
+    let (app, port, secret, _d) = start_full(None, Some(slow_media(0, true))).await;
     let (mut s, ready) = Phone::connect(("127.0.0.1", port), &secret).await.unwrap();
     assert_eq!(ready["results"], true);
     let mut seen = vec![];

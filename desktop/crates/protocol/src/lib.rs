@@ -14,6 +14,10 @@ pub const VERSION: u32 = 2;
 pub const QR_VERSION: u32 = 1;
 /// The one AEAD suite offered in the v2 challenge.
 pub const SUITE: &str = "aes256gcm";
+/// DNS-SD service type the desktop advertises on the LAN (no secrets in the advert).
+pub const MDNS_SERVICE: &str = "_kon._tcp.local.";
+/// Preferred LAN port (SoundDeck uses 41730).
+pub const LAN_PORT: u16 = 41731;
 pub const MAX_FRAME: usize = 1 << 20;
 /// RFCOMM service UUID shared with the Android app.
 pub const SERVICE_UUID: &str = "8f1d2a40-5c3b-4e7a-9a10-0c0a11ab0001";
@@ -65,6 +69,9 @@ pub struct PairingPayload {
     pub name: String,
     pub bt: String,
     pub secret: String,
+    /// v2: the desktop's LAN (Wi-Fi) TCP port. The phone finds the address by DNS-SD name (= `name`).
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub lan: Option<u16>,
 }
 
 pub fn b64(b: &[u8]) -> String {
