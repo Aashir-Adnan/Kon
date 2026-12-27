@@ -182,7 +182,7 @@ private fun GarageScene(g: GarageState, a: GarageActions, active: Boolean, pages
                 if (g.pc != null) {
                     Ic(R.drawable.ic_desktop, tint = Deck.text, size = 30.dp)
                     Label(g.pc, Modifier.padding(horizontal = 8.dp), weight = FontWeight.Medium)
-                    Ic(when { g.via?.contains("USB", true) == true -> R.drawable.ic_usb; g.via == "wifi" -> R.drawable.ic_wifi; else -> R.drawable.ic_bluetooth }, tint = Deck.hi, size = 18.dp)
+                    Ic(when { g.via?.contains("USB", true) == true -> R.drawable.ic_usb; else -> R.drawable.ic_bluetooth }, tint = Deck.hi, size = 18.dp)
                 } else { Ic(R.drawable.ic_desktop, tint = Deck.dim, size = 30.dp); Ic(R.drawable.ic_plus, tint = Deck.dim, size = 20.dp) }
             }
             Box(Modifier.anchor("pair", 56.dp).semantics { contentDescription = pairLabel; role = Role.Button }.pressable(onTap = a.pair), Alignment.Center) {

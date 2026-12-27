@@ -34,13 +34,12 @@ fun failText(f: CmdFail, deckStatus: String): Int = when (f.why) {
     }
 }
 
-/** Which link carries the home ("Connected via Wi-Fi"), or that it dropped and is being retried. Next to the battery chip, same style. */
+/** Which link carries the home ("Connected via Bluetooth"), or that it dropped and is being retried. Next to the battery chip, same style. */
 @Composable
 fun LinkChip(via: String, reconnecting: Boolean, modifier: Modifier = Modifier) {
     val (icon, text) = when {
-        reconnecting -> (if (via == "bluetooth") R.drawable.ic_bluetooth_off else R.drawable.ic_wifi_off) to R.string.link_reconnecting
+        reconnecting -> (if (via == "bluetooth") R.drawable.ic_bluetooth_off else R.drawable.ic_desktop) to R.string.link_reconnecting
         via == "bluetooth" -> R.drawable.ic_bluetooth to R.string.link_bluetooth
-        via == "wifi" -> R.drawable.ic_wifi to R.string.link_wifi
         else -> R.drawable.ic_desktop to R.string.link_other
     }
     Row(modifier.height(24.dp).clip(RoundedCornerShape(Tokens.Radius.sm)).background(Deck.panel.copy(alpha = .85f)).padding(horizontal = 8.dp)

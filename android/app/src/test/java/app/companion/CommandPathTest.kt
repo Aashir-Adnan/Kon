@@ -65,10 +65,10 @@ class CommandPathTest {
         sd.press("y", null); sd.onMessage(JSONObject().put("type", "result").put("id", sent.last().getString("id")).put("ok", true))
         assertEquals(2, fails.size)
 
-        // no answer within 3 s
+        // no answer within 5 s
         val tr = Tracker("media", { fails += it }, now = { t })
-        tr.sent("m1", "media.next"); t = 2000; tr.sweep(); assertEquals(2, fails.size)
-        t = 3500; tr.sweep(); assertEquals(CmdFail("media", "media.next", CmdFail.Why.NoAnswer), fails.last())
+        tr.sent("m1", "media.next"); t = 4000; tr.sweep(); assertEquals(2, fails.size)
+        t = 5500; tr.sweep(); assertEquals(CmdFail("media", "media.next", CmdFail.Why.NoAnswer), fails.last())
         tr.sweep(); assertEquals(3, fails.size) // reported once
         assertEquals(app.companion.R.string.cmd_no_answer, failText(fails.last(), "connected"))
     }
@@ -84,5 +84,38 @@ class CommandPathTest {
         new.onReady(ready(JSONObject().put("results", true))) { sent += it }
         new.next(); new.onMessage(JSONObject().put("type", "result").put("id", sent.last().getString("id")).put("ok", false).put("code", "no-media-session"))
         assertEquals(app.companion.R.string.cmd_no_media, failText(fails.single(), "connected"))
+    }
+
+    /** Reconnect time is not answer time: a command waits through a dropped link without a "PC did not answer". */
+    @Test fun theTimeoutClockStopsWhileTheLinkIsReconnecting() {
+        val fails = mutableListOf<CmdFail>(); var t = 0L
+        val tr = Tracker("sounddeck", { fails += it }, now = { t })
+        tr.sent("c1", "sound.press")
+        t = 3000; tr.hold()                       // link dropped after 3 s
+        t = 9000; tr.hold(); tr.sent("c2", "sound.play") // still down; a tap queued meanwhile
+        t = 10_000; tr.sweep()                    // back: c1 has 3 s, c2 0 s of live time
+        assertTrue(fails.isEmpty())
+        t = 12_500; tr.sweep()                    // c1: 5.5 s live
+        assertEquals(CmdFail("sounddeck", "sound.press", CmdFail.Why.NoAnswer), fails.single())
+        t = 15_500; tr.sweep()                    // c2: 5.5 s live
+        assertEquals("sound.play", fails.last().command)
+        tr.sent("c3", "sound.press"); tr.clear()  // the link is given up with c3 open
+        assertEquals(CmdFail("sounddeck", "sound.press", CmdFail.Why.NoLink), fails.last())
+    }
+
+    /** A board of pictures must not queue ahead of a press: at most two are fetched at once. */
+    @Test fun picturesAreFetchedTwoAtATime() {
+        val sent = mutableListOf<JSONObject>()
+        val sd = SoundDeckModule(); sd.onReady(ready()) { synchronized(sent) { sent += it } }
+        val sounds = org.json.JSONArray((1..8).map { JSONObject().put("id", "s$it").put("title", "t").put("hasImage", true) })
+        sd.onMessage(JSONObject().put("type", "welcome").put("state", JSONObject().put("library", JSONObject().put("activeBoardId", "b").put("boards",
+            org.json.JSONArray().put(JSONObject().put("id", "b").put("name", "B").put("sounds", sounds))))))
+        fun images() = synchronized(sent) { sent.filter { it.getString("command") == "sound.image" } }
+        assertEquals(2, images().size)
+        sd.press("s1", null)
+        assertEquals("a press goes out at once", "sound.press", sent.last().getString("command"))
+        sd.onMessage(JSONObject().put("type", "result").put("id", images()[0].getString("id")).put("ok", true).put("data", JSONObject().put("image", JSONObject.NULL)))
+        assertEquals(3, images().size)
+        assertEquals((1..3).map { "s$it" }, images().map { it.getJSONObject("args").getString("soundId") })
     }
 }

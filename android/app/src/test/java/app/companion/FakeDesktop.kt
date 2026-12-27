@@ -2,7 +2,6 @@ package app.companion
 
 import app.companion.proto.*
 import app.companion.transport.Connection
-import app.companion.transport.NetFail
 import app.companion.transport.StreamConnection
 import app.companion.transport.Transport
 import org.json.JSONArray
@@ -40,7 +39,7 @@ class FakeDesktop(private val secret: ByteArray) {
             override val name = this@Listener.transport
             override val requireSecure = name != "bluetooth"
             override fun open(): Connection {
-                if (!up) throw if (name == "wifi") NetFail(NetFail.Kind.PcNotFound, "gone") else IOException("connect timed out")
+                if (!up) throw IOException("connect timed out")
                 val s = Socket(); s.connect(InetSocketAddress(server.inetAddress, server.localPort), 2000)
                 return StreamConnection(s.getInputStream(), s.getOutputStream()) { s.close() }
             }
@@ -59,7 +58,7 @@ class FakeDesktop(private val secret: ByteArray) {
             val seal = Sealer(s2c); val open = Opener(c2s)
             val lock = Any()
             fun send(m: JSONObject) = synchronized(lock) { Framing.write(out, m, seal) }
-            send(JSONObject().put("v", 2).put("module", "core").put("type", "ready").put("modules", JSONArray(listOf("media"))).put("ack", true))
+            send(JSONObject().put("v", 2).put("module", "core").put("type", "ready").put("modules", JSONArray(listOf("media"))).put("ack", true).put("results", true))
             send(JSONObject().put("module", "media").put("type", "state").put("available", true).put("title", "Neon Tides").put("coverId", JSONObject.NULL))
             while (true) {
                 val m = Framing.read(inp, open)
@@ -69,6 +68,7 @@ class FakeDesktop(private val secret: ByteArray) {
                 if (seen.add(mid)) executed += mid
                 if (c == Cut.AfterRunBeforeAck) { s.close(); return }
                 send(JSONObject().put("module", "core").put("type", "ack").put("mid", mid))
+                m.optString("id").ifEmpty { null }?.let { send(JSONObject().put("module", m.optString("module")).put("type", "result").put("id", it).put("ok", true)) }
             }
         } catch (_: IOException) { runCatching { s.close() } }
     }

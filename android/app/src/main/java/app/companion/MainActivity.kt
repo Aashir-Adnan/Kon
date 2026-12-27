@@ -72,11 +72,6 @@ class MainActivity : ComponentActivity() {
             val r = object : android.content.BroadcastReceiver() { override fun onReceive(c: android.content.Context?, i: Intent?) { permTick++; if (i?.getIntExtra(BluetoothAdapter.EXTRA_STATE, 0) == BluetoothAdapter.STATE_ON) link.restart() } }
             ctx.registerReceiver(r, android.content.IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED)); onDispose { ctx.unregisterReceiver(r) }
         }
-        DisposableEffect(Unit) { // joined a (new) network: retry now instead of waiting out the backoff
-            val cm = ctx.getSystemService(android.net.ConnectivityManager::class.java)
-            val cb = object : android.net.ConnectivityManager.NetworkCallback() { override fun onAvailable(n: android.net.Network) { if (link.state.value is LinkState.Failed) link.restart() } }
-            runCatching { cm?.registerDefaultNetworkCallback(cb) }; onDispose { runCatching { cm?.unregisterNetworkCallback(cb) } }
-        }
         val btPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
             permTick++; link.restart()
             // Denied with no rationale = "don't ask again": Android shows no popup any more, so send them to the app's permission page.
@@ -135,7 +130,7 @@ class MainActivity : ComponentActivity() {
         val camGranted = granted(Manifest.permission.CAMERA)
         val btEnabled = getSystemService(BluetoothManager::class.java)?.adapter?.isEnabled != false
         val via = (state as? LinkState.Connected)?.via ?: (state as? LinkState.Connecting)?.via ?: ""
-        val btRequired = p != null && p.tcp == null && !via.contains("usb", true) && via != "wifi"
+        val btRequired = p != null && p.tcp == null && !via.contains("usb", true)
         val rows = if (p == null) emptyList() else buildChecklist(pc, btRequired, btEnabled, btGranted, state)
         val onFix = { f: Fix -> when (f) {
             Fix.TurnOnBluetooth -> btEnable.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
@@ -166,7 +161,7 @@ class MainActivity : ComponentActivity() {
                     state is LinkState.NotPaired && !onboarded -> { bannerAt = Alignment.BottomCenter; guide({ store.onboarded = true; onboarded = true; scanNow = true }, { store.onboarded = true; onboarded = true }) }
                     state is LinkState.NotPaired -> { bannerAt = Alignment.BottomEnd; PairFlow({ store.save(it); justPaired = true; link.restart() }, startScanning = scanNow) }
                     state is LinkState.Connecting && justPaired && rows.none { it.status == StageStatus.Bad } -> PairingWaitScreen(pc) { store.clear(); justPaired = false; link.restart() }
-                    rows.any { it.status != StageStatus.Ok } -> { bannerAt = Alignment.TopCenter; ChecklistScreen(pc, rows, onFix, gear, (state as? LinkState.Failed)?.note) } // name left, gear right
+                    rows.any { it.status != StageStatus.Ok } -> { bannerAt = Alignment.TopCenter; ChecklistScreen(pc, rows, onFix, gear) } // name left, gear right
                     else -> Box(Modifier.graphicsLayer { alpha = if (reconnecting) .4f else 1f }) { HomeScreen(host, enabledPages(HomePages, disabled)) } // dimmed while the link is down: nothing on it reaches the PC
                 }
                 // On every screen, not only the deck: an update must be reachable while disconnected too.

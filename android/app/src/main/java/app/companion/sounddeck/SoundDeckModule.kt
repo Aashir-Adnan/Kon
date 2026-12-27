@@ -42,6 +42,8 @@ class SoundDeckModule(onFail: (CmdFail) -> Unit = {}) : Module {
     private var seq = 0
     private val presses = ConcurrentHashMap<String, MutableList<String>>() // soundId -> open pressIds
     private val imageRequested = HashSet<String>()
+    private val imageQueue = ArrayDeque<String>()
+    private var imagesInFlight = 0
 
     override fun onReady(ready: Ready, send: (JSONObject) -> Unit) {
         this.send = send
@@ -49,7 +51,7 @@ class SoundDeckModule(onFail: (CmdFail) -> Unit = {}) : Module {
     }
 
     override fun onDisconnected() {
-        send = null; presses.clear(); tracker.clear(); imageRequested.clear()
+        send = null; presses.clear(); tracker.clear(); imageRequested.clear(); synchronized(imageQueue) { imageQueue.clear(); imagesInFlight = 0 }
         _state.update { it.copy(voices = emptyList()) }
     }
 
@@ -66,7 +68,7 @@ class SoundDeckModule(onFail: (CmdFail) -> Unit = {}) : Module {
             "event" -> {
                 val d = msg.opt("data")
                 when (msg.optString("event")) {
-                    "library.changed" -> { imageRequested.clear(); _state.update { it.copy(images = emptyMap()) }; (d as? JSONObject)?.let(::applyLibrary) }
+                    "library.changed" -> { synchronized(imageQueue) { imageRequested.clear(); imageQueue.clear() }; _state.update { it.copy(images = emptyMap()) }; (d as? JSONObject)?.let(::applyLibrary) }
                     "board.changed" -> (d as? JSONObject)?.let { j -> _state.update { it.copy(activeBoardId = j.optString("activeBoardId")) }; requestImages() }
                     "playback.changed" -> (d as? JSONArray)?.let(::applyPlayback)
                     "volumes.changed" -> (d as? JSONObject)?.let(::applyVolumes)
@@ -95,13 +97,26 @@ class SoundDeckModule(onFail: (CmdFail) -> Unit = {}) : Module {
 
     private fun requestImages() {
         val b = _state.value.active ?: return
-        for (s in b.sounds) if (s.hasImage && imageRequested.add(s.id)) {
-            command("sound.image", JSONObject().put("soundId", s.id), quiet = true) { r ->
+        synchronized(imageQueue) { for (s in b.sounds) if (s.hasImage && imageRequested.add(s.id)) imageQueue += s.id }
+        nextImages()
+    }
+
+    /**
+     * At most [IMAGES_IN_FLIGHT] pictures at a time: a board's worth requested at once is megabytes queued ahead of
+     * every press on a Bluetooth link (and in Sound Deck Studio), so a press would wait seconds for its answer.
+     */
+    private fun nextImages() {
+        while (true) {
+            val id = synchronized(imageQueue) { if (imagesInFlight >= IMAGES_IN_FLIGHT || send == null) return; imageQueue.removeFirstOrNull()?.also { imagesInFlight++ } } ?: return
+            command("sound.image", JSONObject().put("soundId", id), quiet = true) { r ->
+                synchronized(imageQueue) { imagesInFlight = (imagesInFlight - 1).coerceAtLeast(0) }
                 val data = r.optJSONObject("data")?.optString("image", "").orEmpty().substringAfter("base64,", "")
                 if (data.isNotEmpty()) runCatching {
                     val bytes = android.util.Base64.decode(data, android.util.Base64.DEFAULT)
                     BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                }.getOrNull()?.let { bmp -> _state.update { it.copy(images = it.images + (s.id to bmp)) } }
+                }.getOrNull()?.let { bmp -> _state.update { it.copy(images = it.images + (id to bmp)) } }
+                else if (!r.optBoolean("ok", true)) synchronized(imageQueue) { imageRequested.remove(id) } // not fetched: try again on the next board/library change
+                nextImages()
             }
         }
     }
@@ -129,6 +144,7 @@ class SoundDeckModule(onFail: (CmdFail) -> Unit = {}) : Module {
     fun activateBoard(id: String) { _state.update { it.copy(activeBoardId = id) }; command("board.activate", JSONObject().put("boardId", id)); requestImages() }
 
     companion object {
+        const val IMAGES_IN_FLIGHT = 2
         fun parseBoard(j: JSONObject) = Board(j.optString("id"), j.optString("name"), j.optString("color"),
             j.optJSONArray("sounds")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) }.map { s ->
                 Sound(s.optString("id"), s.optString("title"), s.optString("color"), s.optBoolean("hasImage")) } } ?: emptyList())

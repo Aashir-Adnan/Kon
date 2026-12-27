@@ -1,18 +1,21 @@
 package app.companion.proto
 
 import org.json.JSONObject
-import java.io.IOException
 import java.security.SecureRandom
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
 
 /**
- * Phone -> PC commands across transport switches (Wi-Fi <-> Bluetooth). With a PC that acks
+ * Phone -> PC commands across reconnects and transport switches (Bluetooth, USB, dev TCP). With a PC that acks
  * (`ready.ack`, v2 desktops) every command gets a `mid`; the PC acks on receipt and runs each mid
  * once (desktop session.rs). Unacked commands are replayed on the next link, oldest first, so a
  * switch neither drops nor duplicates them. A command sent while no link is up waits up to
  * [ttlMs]; older ones are dropped and counted rather than fired late (a stale "accept" must not
  * fire seconds after the user gave up). With older desktops commands go out once, untracked, as before.
+ * [send] writes on [exec], never on the caller's thread: taps call it from the UI thread, where a socket
+ * write is refused (java.net) or can block (a congested Bluetooth link).
  */
-class Outbox(private val ttlMs: Long = 10_000, private val now: () -> Long = System::currentTimeMillis) {
+class Outbox(private val ttlMs: Long = 10_000, private val exec: Executor = WRITER, private val now: () -> Long = System::currentTimeMillis) {
     private class Item(val module: String, val payload: JSONObject, val at: Long, var mid: String? = null)
 
     private val epoch = B64.enc(ByteArray(6).also { SecureRandom().nextBytes(it) }) // mids stay unique across app restarts
@@ -23,7 +26,9 @@ class Outbox(private val ttlMs: Long = 10_000, private val now: () -> Long = Sys
     /** Commands given up on (expired without a link). */
     var dropped = 0; private set
 
-    @Synchronized fun send(module: String, payload: JSONObject) {
+    fun send(module: String, payload: JSONObject) = exec.execute { sendNow(module, payload) }
+
+    @Synchronized private fun sendNow(module: String, payload: JSONObject) {
         if (payload.optString("type") != "command") { session?.let { s -> runCatching { s.send(module, payload) } }; return } // only commands are tracked
         expire()
         val item = Item(module, payload, now())
@@ -62,6 +67,8 @@ class Outbox(private val ttlMs: Long = 10_000, private val now: () -> Long = Sys
         try {
             s.send(item.module, item.payload)
             if (!acks) waiting.remove(item) // untracked: sent once
-        } catch (_: IOException) {} // link dying: stays waiting for the next one
+        } catch (_: Exception) {} // link dying (or refused on this thread): stays waiting for the next one
     }
+
+    private companion object { val WRITER: Executor = Executors.newSingleThreadExecutor { r -> Thread(r, "kon-outbox").apply { isDaemon = true } } }
 }

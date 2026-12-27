@@ -19,12 +19,7 @@ import app.companion.match.MatchAlerts
 import app.companion.match.MatchModule
 import app.companion.media.MediaModule
 import app.companion.sounddeck.SoundDeckModule
-import app.companion.transport.AndroidLan
 import app.companion.transport.BluetoothTransport
-import app.companion.transport.LanConnection
-import app.companion.transport.LanEnv
-import app.companion.transport.NetFail
-import app.companion.transport.WifiTransport
 import app.companion.transport.TcpTransport
 import app.companion.transport.Transport
 import app.companion.transport.UsbAccessoryTransport
@@ -39,20 +34,16 @@ sealed interface LinkState {
     data object NotPaired : LinkState
     data class Connecting(val via: String, val stage: Stage = Stage.Computer) : LinkState
     data class Connected(val via: String, val ready: Ready) : LinkState
-    /** [wifi]: why the Wi-Fi path failed when that is the failure shown; [note]: the Wi-Fi reason when a Bluetooth failure is shown. */
-    data class Failed(val reason: String, val detail: String? = null, val stage: Stage = Stage.Computer, val repair: Boolean = false,
-                      val wifi: NetFail.Kind? = null, val note: String? = null) : LinkState
+    data class Failed(val reason: String, val detail: String? = null, val stage: Stage = Stage.Computer, val repair: Boolean = false) : LinkState
 }
 
 /**
- * Keeps one authenticated session alive. Order: dev TCP (if the pairing has one), USB when attached, Wi-Fi, Bluetooth.
- * Over Bluetooth it keeps probing Wi-Fi and hands over once Wi-Fi authenticates (failback); when a link drops it tries
- * the others at once (failover). Module state and queued commands survive a switch: modules only hear
- * onDisconnected once no link came back within [graceMs], and commands go through [outbox] (acked, replayed, deduped).
+ * Keeps one authenticated session alive. Order: dev TCP (if the pairing has one), USB when attached, Bluetooth.
+ * When a link drops it tries again at once, then with backoff. Module state and queued commands survive a quick
+ * reconnect: modules only hear onDisconnected once no link came back within [graceMs], and commands go through
+ * [outbox] (acked, replayed, deduped).
  */
-class ConnectionManager(private val ctx: Context, private val store: PairingStore,
-                        private val lan: LanEnv = AndroidLan(ctx),
-                        private val graceMs: Long = 4000, private val failbackMs: Long = 8000) {
+class ConnectionManager(private val ctx: Context, private val store: PairingStore, private val graceMs: Long = 6000) {
     private val _fails = MutableSharedFlow<CmdFail>(extraBufferCapacity = 8, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     /** Commands that had no effect (refused, unanswered, no link): the UI shows each as a short notice. */
     val fails: SharedFlow<CmdFail> = _fails
@@ -83,7 +74,14 @@ class ConnectionManager(private val ctx: Context, private val store: PairingStor
 
     fun start() { runner.startIfIdle(); sweeper.startIfIdle() }
 
-    private val sweeper = RestartableJob(scope) { while (true) { delay(500); soundDeck.tracker.sweep(); media.tracker.sweep() } }
+    /** Command timeouts count only while a link is live: a command queued during a reconnect is replayed, not "unanswered". */
+    private val sweeper = RestartableJob(scope) {
+        while (true) {
+            delay(500)
+            val live = _state.value is LinkState.Connected && !_reconnecting.value
+            for (t in listOf(soundDeck.tracker, media.tracker)) if (live) t.sweep() else t.hold()
+        }
+    }
 
     /** Call after saving a new pairing (or clearing it). */
     fun restart() { runner.restart(); session?.close(); endLink(); _state.value = if (store.load() == null) LinkState.NotPaired else LinkState.Connecting("...") }
@@ -93,7 +91,6 @@ class ConnectionManager(private val ctx: Context, private val store: PairingStor
     internal fun candidates(p: Pairing): List<Transport> = transportsFor?.invoke(p) ?: buildList {
         p.tcp?.let { t -> t.substringBefore(':').let { h -> t.substringAfter(':', "").toIntOrNull()?.let { add(TcpTransport(h, it)) } } }
         if (usb.attached() != null) add(usb)
-        if (p.tcp == null) add(WifiTransport(lan, p.name, { store.lanLast }, { store.lanLast = it }))
         if (p.bt.isNotBlank() && btAllowed()) add(BluetoothTransport(ctx, p.bt))
     }
 
@@ -135,7 +132,7 @@ class ConnectionManager(private val ctx: Context, private val store: PairingStor
         grace = g; g.start()
     }
 
-    private class Fail(val reason: String, val detail: String?, val stage: Stage, val repair: Boolean, val wifi: NetFail.Kind?)
+    private class Fail(val reason: String, val detail: String?, val stage: Stage, val repair: Boolean)
 
     private suspend fun loop() {
         var backoff = 1000L
@@ -143,13 +140,11 @@ class ConnectionManager(private val ctx: Context, private val store: PairingStor
             val p = store.load()
             if (p == null) { endLink(); _state.value = LinkState.NotPaired; delay(1000); continue }
             val ts = candidates(p)
-            var best: Fail? = if (ts.isEmpty()) Fail("No USB, Bluetooth permission or address", noTransportDetail(p), Stage.Computer, false, null) else null
-            var wifiFail: Fail? = null
+            var best: Fail? = if (ts.isEmpty()) Fail("No USB, Bluetooth permission or address", noTransportDetail(p), Stage.Computer, false) else null
             var lastVia: String? = null
             for (t in ts) {
-                val first = if (t.name == "wifi") Stage.Network else Stage.Computer
-                if (_state.value !is LinkState.Failed) show(LinkState.Connecting(t.name, first)) // a silent retry must not flip the checklist to "in progress" and back (blink)
-                var reached = first
+                if (_state.value !is LinkState.Failed) show(LinkState.Connecting(t.name)) // a silent retry must not flip the checklist to "in progress" and back (blink)
+                var reached = Stage.Computer
                 var fail: Fail? = null
                 try {
                     val c = t.open()
@@ -157,62 +152,22 @@ class ConnectionManager(private val ctx: Context, private val store: PairingStor
                     if (!currentCoroutineContext().isActive) { c.close(); throw CancellationException() }
                     val ss = Session(c, modules, outbox, notifyDisconnect = false)
                     session = ss
-                    try { ss.handshake(p.secret, t.requireSecure) }
-                    catch (e: AuthFailed) {
-                        // the remembered Wi-Fi address now belongs to someone else: not a pairing problem
-                        if (c is LanConnection && c.viaLast) { store.lanLast = null; throw NetFail(NetFail.Kind.PcNotFound, "last address is another device") }
-                        throw e
-                    }
-                    serve(t, ss, p)
+                    ss.handshake(p.secret, t.requireSecure)
+                    try { ss.pump { r -> connected(t.name, r) } } catch (e: Exception) { Log.i("KonLink", "${t.name} link ended: $e") }
                     lastVia = t.name
                 } catch (e: CancellationException) { throw e }
-                catch (e: AuthFailed) { fail = Fail("Pairing rejected. Pair again.", "${t.name}: auth failed", Stage.SecureLink, true, null); Log.w("KonLink", fail.detail, e) }
-                catch (e: NetFail) {
-                    val st = if (e.kind == NetFail.Kind.NotOnNetwork || e.kind == NetFail.Kind.PcNotFound) Stage.Network else Stage.Computer
-                    fail = Fail("Can't reach the PC", "wifi: ${e.message}", st, false, e.kind); Log.w("KonLink", fail.detail!!)
-                }
-                catch (e: Exception) { fail = Fail("Can't reach the PC", "${t.name}: ${BtErrors.describe(e)}", reached, false, null); Log.w("KonLink", "${fail.detail} ($e)") } // try next transport
+                catch (e: AuthFailed) { fail = Fail("Pairing rejected. Pair again.", "${t.name}: auth failed", Stage.SecureLink, true); Log.w("KonLink", fail.detail, e) }
+                catch (e: Exception) { fail = Fail("Can't reach the PC", "${t.name}: ${BtErrors.describe(e)}", reached, false); Log.w("KonLink", "${fail.detail} ($e)") } // try next transport
                 finally { session = null }
                 if (lastVia != null) break
-                fail?.let { f -> if (t.name == "wifi") wifiFail = f; if (best == null || f.stage.ordinal > best!!.stage.ordinal) best = f } // furthest stage wins; ties keep the preferred transport
+                fail?.let { f -> if (best == null || f.stage.ordinal > best!!.stage.ordinal) best = f } // furthest stage wins; ties keep the preferred transport
             }
             currentCoroutineContext().ensureActive() // a restart() during a blocking connect must not overwrite its fresh state
-            if (lastVia != null) { backoff = 1000L; startGrace(lastVia); continue } // dropped: try every transport again right away
+            if (lastVia != null) { backoff = 1000L; startGrace(lastVia); continue } // dropped: try again right away
             val f = best!!
-            val note = wifiFail?.takeIf { it !== f }?.let { w -> when (w.wifi) {
-                NetFail.Kind.NotOnNetwork -> "Not on Wi-Fi"; NetFail.Kind.PcNotFound -> "Not found on Wi-Fi"
-                NetFail.Kind.Refused -> "Wi-Fi blocked by firewall"; else -> "No answer on Wi-Fi" } }
-            show(LinkState.Failed(f.reason, f.detail, f.stage, f.repair, f.wifi, note))
-            delay(backoff); backoff = (backoff * 2).coerceAtMost(8000)
-        }
-    }
-
-    /** Pump [s0] until its link ends, swapping to Wi-Fi when it comes back while on Bluetooth. */
-    private suspend fun serve(t0: Transport, s0: Session, p: Pairing) = coroutineScope {
-        var t = t0; var s = s0
-        while (true) {
-            val handover = java.util.concurrent.atomic.AtomicReference<Pair<Transport, Session>?>(null)
-            val watcher = if (t.name == "bluetooth") launch { failback(p, s, handover) } else null
-            try {
-                s.pump { r -> connected(t.name, r) }
-            } catch (e: Exception) { Log.i("KonLink", "${t.name} link ended: $e") }
-            watcher?.cancelAndJoin()
-            val h = handover.get() ?: return@coroutineScope
-            t = h.first; s = h.second; session = s
-            Log.i("KonLink", "handed over to ${t.name}")
-        }
-    }
-
-    /** While on Bluetooth: every [failbackMs] try Wi-Fi; once it authenticates, close Bluetooth so [serve] moves over. */
-    private suspend fun failback(p: Pairing, current: Session, out: java.util.concurrent.atomic.AtomicReference<Pair<Transport, Session>?>) {
-        while (currentCoroutineContext().isActive) {
-            delay(failbackMs)
-            val w = candidates(p).firstOrNull { it.name == "wifi" } ?: return
-            val c = runCatching { w.open() }.getOrNull() ?: continue
-            val ns = Session(c, modules, outbox, notifyDisconnect = false)
-            if (runCatching { ns.handshake(p.secret, true) }.isFailure) continue
-            if (!currentCoroutineContext().isActive) { ns.close(); return }
-            out.set(w to ns); current.close(); return
+            show(LinkState.Failed(f.reason, f.detail, f.stage, f.repair))
+            // a dropped link is retried quickly until its grace runs out (queued taps are waiting on it), then with backoff
+            if (_reconnecting.value) delay(500) else { delay(backoff); backoff = (backoff * 2).coerceAtMost(8000) }
         }
     }
 }

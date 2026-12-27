@@ -31,7 +31,7 @@ class MediaModule(
     onFail: (CmdFail) -> Unit = {},
 ) : Module {
     override val name = "media"
-    val tracker = Tracker(name, onFail)
+    val tracker = Tracker(name, onFail, timeoutMs = 10_000) // the PC runs media commands one by one on slow OS calls (Windows SMTC): a late answer is not a lost one
     private var seq = 0
     private val _state = MutableStateFlow(MediaState())
     val state: StateFlow<MediaState> = _state
@@ -78,7 +78,7 @@ class MediaModule(
     private fun command(cmd: String, value: Float? = null) {
         val s = send ?: return tracker.noLink(cmd)
         val id = "m${++seq}"
-        tracker.sent(id, cmd)
+        if (tracker.timeouts) tracker.sent(id, cmd) // older desktops never answer: nothing to wait for
         runCatching { s(JSONObject().put("type", "command").put("id", id).put("command", cmd).apply { value?.let { put("value", it.toDouble()) } }) }
     }
 

@@ -2,16 +2,14 @@ package app.companion
 
 import app.companion.media.MediaModule
 import app.companion.proto.*
-import app.companion.transport.Lan
-import app.companion.transport.NetFail
 import app.companion.transport.StreamConnection
 import app.companion.transport.TcpTransport
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.*
-import java.net.InetAddress
 import java.util.Collections
 import kotlin.concurrent.thread
 
@@ -57,7 +55,7 @@ class CryptoTest {
     private val secret = ByteArray(32) { 9 }
 
     @Test fun v2HandshakeEncryptsAndWrongSecretFails() {
-        val d = FakeDesktop(secret); val l = d.Listener("wifi")
+        val d = FakeDesktop(secret); val l = d.Listener("tcp")
         val c = l.transport().open()
         val h = Handshake.connect(c.input, c.output, secret, requireSecure = true)
         assertTrue(h.ready.encrypted && h.ready.ack); assertNotNull(h.seal)
@@ -67,7 +65,7 @@ class CryptoTest {
         d.close()
     }
 
-    /** A PC that offers no encryption (a v0.4.x desktop, or someone on the Wi-Fi stripping the offer). */
+    /** A PC that offers no encryption (a v0.4.x desktop, or someone in the middle stripping the offer). */
     private fun legacyPc(): StreamConnection {
         val toPhone = PipedOutputStream(); val phoneIn = PipedInputStream(toPhone, 1 shl 16)
         val toPc = PipedOutputStream(); val pcIn = PipedInputStream(toPc, 1 shl 16)
@@ -87,29 +85,15 @@ class CryptoTest {
     }
 }
 
-class LanTest {
-    @Test fun advertNamesMatchThePairedPc() {
-        assertEquals("Studio PC", Lan.plainName("Studio\\032PC (2)"))
-        assertTrue(Lan.matches("studio-pc", "Studio-PC")); assertTrue(Lan.matches("Studio-PC (3)", "Studio-PC"))
-        assertFalse(Lan.matches("Other-PC", "Studio-PC"))
-    }
-
-    @Test fun onlyLanAddressesAreUsed() {
-        for (ok in listOf("192.168.1.4", "10.1.2.3", "172.20.0.9", "169.254.1.1", "fd00::1", "fe80::1")) assertTrue(ok, Lan.inScope(InetAddress.getByName(ok)))
-        for (no in listOf("8.8.8.8", "100.64.1.1", "2001:db8::1")) assertFalse(no, Lan.inScope(InetAddress.getByName(no)))
-        assertEquals(41731, Lan.parse("192.168.1.4:41731")!!.port)
-        assertNull(Lan.parse("8.8.8.8:41731")); assertNull(Lan.parse("nope")); assertNull(Lan.parse("192.168.1.4:0")); assertNull(Lan.parse(null))
-    }
-
-    @Test fun pairingQrWithAndWithoutWifiHint() {
+class PairingTest {
+    @Test fun pairingQrWithAndWithoutTheOldWifiField() {
         val sec = B64.enc(ByteArray(32))
-        assertEquals(41731, Pairing.parse("""{"v":1,"name":"PC","bt":"AA:BB:CC:DD:EE:FF","secret":"$sec","lan":41731}""")!!.lan)
-        assertNull(Pairing.parse("""{"v":1,"name":"PC","bt":"AA:BB:CC:DD:EE:FF","secret":"$sec"}""")!!.lan) // v0.4 QR still pairs
-        assertNull(Pairing.parse("""{"v":1,"name":"PC","bt":"","secret":"$sec","lan":99999}""")!!.lan)
+        assertEquals("AA:BB:CC:DD:EE:FF", Pairing.parse("""{"v":1,"name":"PC","bt":"AA:BB:CC:DD:EE:FF","secret":"$sec","lan":41731}""")!!.bt) // a 0.5.x QR still pairs
+        assertEquals("PC", Pairing.parse("""{"v":1,"name":"PC","bt":"AA:BB:CC:DD:EE:FF","secret":"$sec"}""")!!.name)
         val st = PairingStore(fakePrefs())
-        st.save(Pairing("PC", "", ByteArray(32), lan = 41731)); st.lanLast = "192.168.1.9:41731"
-        assertEquals(41731, st.load()!!.lan); assertEquals("192.168.1.9:41731", st.lanLast)
-        st.clear(); assertNull(st.lanLast)
+        st.save(Pairing("PC", "AA:BB:CC:DD:EE:FF", ByteArray(32)))
+        assertEquals("AA:BB:CC:DD:EE:FF", st.load()!!.bt)
+        st.clear(); assertNull(st.load())
     }
 }
 
@@ -128,7 +112,7 @@ class OutboxTest {
 
     @Test fun unackedCommandsReplayOnTheNextLinkWithTheSameMid() {
         var t = 0L
-        val ob = Outbox(ttlMs = 10_000) { t }
+        val ob = Outbox(ttlMs = 10_000, exec = Direct) { t }
         val w1 = Wire(); val s1 = session(w1, ob)
         ob.attach(s1, acks = true)
         ob.send("media", cmd(1)); ob.send("media", cmd(2))
@@ -144,7 +128,7 @@ class OutboxTest {
 
     @Test fun writeFailureKeepsTheCommandAndStaleOnesExpire() {
         var t = 0L
-        val ob = Outbox(ttlMs = 1000) { t }
+        val ob = Outbox(ttlMs = 1000, exec = Direct) { t }
         val w = Wire().apply { broken = true }; val s = session(w, ob)
         ob.attach(s, acks = true)
         ob.send("media", cmd(1)) // link dying: not lost
@@ -155,21 +139,37 @@ class OutboxTest {
     }
 
     @Test fun oldDesktopWithoutAcksGetsPlainCommandsOnce() {
-        val ob = Outbox()
+        val ob = Outbox(exec = Direct)
         val w = Wire(); ob.attach(session(w, ob), acks = false)
         ob.send("media", cmd(1))
         assertFalse(w.frames[0].has("mid")) // v0.4 desktops would pass an unknown field upstream
         assertEquals(0, ob.pending())
     }
+
+    /** Taps call send on the UI thread; Android refuses a java.net write there (NetworkOnMainThreadException), so it must never happen on the caller. */
+    @Test fun sendWritesOffTheCallersThread() {
+        val writer = java.util.concurrent.atomic.AtomicReference<Thread>()
+        val out = object : OutputStream() {
+            override fun write(b: Int) { writer.compareAndSet(null, Thread.currentThread()) }
+            override fun write(b: ByteArray, off: Int, len: Int) { writer.compareAndSet(null, Thread.currentThread()) }
+        }
+        val ob = Outbox()
+        ob.attach(Session(StreamConnection(ByteArrayInputStream(ByteArray(0)), out), emptyMap(), ob), acks = true)
+        ob.send("media", cmd(1))
+        await(what = "written") { writer.get() != null }
+        assertNotSame(Thread.currentThread(), writer.get())
+    }
+
+    private object Direct : java.util.concurrent.Executor { override fun execute(r: Runnable) = r.run() }
 }
 
 class FailoverTest {
     private val secret = ByteArray(32) { 3 }
     private val ctx = object : android.content.ContextWrapper(null) {}
 
-    private fun manager(d: FakeDesktop, vararg ls: FakeDesktop.Listener): Pair<ConnectionManager, MutableList<LinkState>> {
+    private fun manager(vararg ls: FakeDesktop.Listener): Pair<ConnectionManager, MutableList<LinkState>> {
         val st = PairingStore(fakePrefs()); st.save(Pairing("Studio-PC", "AA:BB:CC:DD:EE:FF", secret))
-        val cm = ConnectionManager(ctx, st, graceMs = 3000, failbackMs = 200)
+        val cm = ConnectionManager(ctx, st, graceMs = 3000)
         cm.transportsFor = { ls.map { it.transport() } }
         val seen = Collections.synchronizedList(ArrayList<LinkState>())
         thread(isDaemon = true) { var last: LinkState? = null; while (true) { val s = cm.state.value; if (s !== last) { seen += s; last = s }; Thread.sleep(2) } }
@@ -177,92 +177,104 @@ class FailoverTest {
         return cm to seen
     }
     private fun ConnectionManager.via() = (state.value as? LinkState.Connected)?.via
+    private fun ConnectionManager.failsSeen(): MutableList<CmdFail> = Collections.synchronizedList(ArrayList<CmdFail>()).also { l ->
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { fails.collect { l += it } }
+    }
+    /** Cut the Bluetooth link now and let it come back after [ms] (the phone walked out of range and back). */
+    private fun FakeDesktop.Listener.blip(ms: Long = 400) { down(); thread(isDaemon = true) { Thread.sleep(ms); up() } }
 
-    @Test fun wifiDropsMidCommandFallsBackToBluetoothRunsOnce() {
-        val d = FakeDesktop(secret); val wifi = d.Listener("wifi"); val bt = d.Listener("bluetooth")
-        val (cm, seen) = manager(d, wifi, bt)
-        await(what = "wifi first") { cm.via() == "wifi" }
+    @Test fun bluetoothDropsMidCommandReconnectsAndRunsOnce() {
+        val d = FakeDesktop(secret); val bt = d.Listener("bluetooth")
+        val (cm, seen) = manager(bt)
+        await(what = "bluetooth") { cm.via() == "bluetooth" }
         await(what = "media state") { cm.media.state.value.available }
-        // the PC goes off the Wi-Fi exactly while the command is in flight: it never ran there
-        d.cut = { t, _ -> if (t == "wifi") { wifi.down(); FakeDesktop.Cut.BeforeRun } else FakeDesktop.Cut.None }
+        var first = true
+        d.cut = { _, _ -> if (first) { first = false; bt.blip(); FakeDesktop.Cut.BeforeRun } else FakeDesktop.Cut.None } // lost in flight: never ran
         val from = seen.size
         cm.media.next()
-        await(what = "bluetooth") { cm.via() == "bluetooth" }
         await(what = "command ran") { d.executed.size == 1 }
         Thread.sleep(300)
         assertEquals("ran once", 1, d.executed.size)
         await(what = "acked") { cm.outbox.pending() == 0 }
-        assertTrue("checklist must not flash during a quick switch", seen.drop(from).all { it is LinkState.Connected })
-        assertTrue("module state kept across the switch", cm.media.state.value.title.isNotEmpty())
+        assertTrue("checklist must not flash during a quick reconnect", seen.drop(from).all { it is LinkState.Connected })
+        assertTrue("module state kept across the reconnect", cm.media.state.value.title.isNotEmpty())
         d.close()
     }
 
     @Test fun ackLostAfterTheCommandRanIsNotRunTwice() {
-        val d = FakeDesktop(secret); val wifi = d.Listener("wifi"); val bt = d.Listener("bluetooth")
-        val (cm, _) = manager(d, wifi, bt)
-        await(what = "wifi") { cm.via() == "wifi" }
-        d.cut = { t, _ -> if (t == "wifi") { wifi.down(); FakeDesktop.Cut.AfterRunBeforeAck } else FakeDesktop.Cut.None }
-        cm.media.next()
+        val d = FakeDesktop(secret); val bt = d.Listener("bluetooth")
+        val (cm, _) = manager(bt)
         await(what = "bluetooth") { cm.via() == "bluetooth" }
-        await(what = "replay acked") { cm.outbox.pending() == 0 } // replayed on Bluetooth, PC acked the duplicate
+        var first = true
+        d.cut = { _, _ -> if (first) { first = false; bt.blip(); FakeDesktop.Cut.AfterRunBeforeAck } else FakeDesktop.Cut.None }
+        cm.media.next()
+        await(what = "replay acked") { cm.outbox.pending() == 0 } // replayed after the reconnect, PC acked the duplicate
         assertEquals(1, d.executed.size)
         d.close()
     }
 
-    @Test fun movesBackToWifiWhenItReturnsWithoutResettingModules() {
-        val d = FakeDesktop(secret); val wifi = d.Listener("wifi").apply { down() }; val bt = d.Listener("bluetooth")
-        val (cm, seen) = manager(d, wifi, bt)
+    /** A tap while the link is reconnecting is queued, delivered once it is back, and not reported as unanswered. */
+    @Test fun aCommandGivenWhileReconnectingIsDeliveredWithoutANotice() {
+        val d = FakeDesktop(secret); val bt = d.Listener("bluetooth")
+        val (cm, _) = manager(bt)
         await(what = "bluetooth") { cm.via() == "bluetooth" }
         await(what = "media state") { cm.media.state.value.available }
-        val from = seen.size
-        wifi.up()
-        await(what = "failback to wifi") { cm.via() == "wifi" }
-        assertTrue("never left Connected during failback", seen.drop(from).all { it is LinkState.Connected })
-        assertTrue(cm.media.state.value.available)
+        val fails = cm.failsSeen()
+        bt.blip(1500)
+        await(what = "reconnecting") { cm.reconnecting.value }
         cm.media.next()
-        await(what = "ran over wifi") { d.executed.size == 1 }
+        await(what = "delivered after the reconnect") { d.executed.size == 1 }
+        assertFalse(cm.reconnecting.value)
+        Thread.sleep(600)
+        assertTrue("no notice: $fails", fails.isEmpty())
         d.close()
     }
 
-    /** Phone and PC on different networks: Wi-Fi keeps failing, so Bluetooth must be tried, and both keep being retried with no restart. */
-    @Test fun afterAFailureBothTransportsAreRetriedUntilOneComesBack() {
-        val d = FakeDesktop(secret); val wifi = d.Listener("wifi").apply { down() }; val bt = d.Listener("bluetooth").apply { down() }
-        val (cm, _) = manager(d, wifi, bt)
+    /** Out of range for good: the queued tap is given up on and the user is told it did not reach the PC. */
+    @Test fun aCommandQueuedWhenTheLinkIsGivenUpIsReportedAsNotSent() {
+        val d = FakeDesktop(secret); val bt = d.Listener("bluetooth")
+        val (cm, _) = manager(bt)
+        await(what = "bluetooth") { cm.via() == "bluetooth" }
+        await(what = "media state") { cm.media.state.value.available }
+        val fails = cm.failsSeen()
+        bt.down()
+        await(what = "reconnecting") { cm.reconnecting.value }
+        cm.media.next()
+        await(what = "given up") { cm.state.value !is LinkState.Connected }
+        await(what = "reported") { fails.any { it.why == CmdFail.Why.NoLink && it.command == "media.next" } }
+        assertEquals(0, d.executed.size)
+        d.close()
+    }
+
+    @Test fun afterAFailureBluetoothIsRetriedUntilItComesBack() {
+        val d = FakeDesktop(secret); val bt = d.Listener("bluetooth").apply { down() }
+        val (cm, _) = manager(bt)
         await(what = "failed") { cm.state.value is LinkState.Failed }
+        val f = cm.state.value as LinkState.Failed
+        assertEquals(Stage.Computer, f.stage); assertEquals(PcWhy.OutOfRange, pcWhy(f.detail))
         bt.up() // back in range: the retry loop finds it on its own
-        await(what = "bluetooth") { (cm.state.value as? LinkState.Connected)?.via == "bluetooth" }
+        await(what = "bluetooth") { cm.via() == "bluetooth" }
         assertFalse(cm.reconnecting.value)
-        wifi.up() // same network again: failback to Wi-Fi
-        await(what = "wifi") { (cm.state.value as? LinkState.Connected)?.via == "wifi" }
         d.close()
     }
 
     /** While a dropped link is retried the state still says Connected; [ConnectionManager.reconnecting] tells the UI it is not live. */
     @Test fun aDroppedLinkIsFlaggedAsReconnectingUntilItIsBackOrGivenUp() {
-        val d = FakeDesktop(secret); val wifi = d.Listener("wifi"); val bt = d.Listener("bluetooth").apply { down() }
-        val (cm, _) = manager(d, wifi, bt)
-        await(what = "wifi") { cm.state.value is LinkState.Connected }
-        wifi.down()
+        val d = FakeDesktop(secret); val bt = d.Listener("bluetooth")
+        val (cm, _) = manager(bt)
+        await(what = "bluetooth") { cm.state.value is LinkState.Connected }
+        bt.down()
         await(what = "reconnecting") { cm.reconnecting.value }
         assertTrue(cm.state.value is LinkState.Connected) // grace: modules keep their state
         await(what = "given up") { cm.state.value !is LinkState.Connected }
         assertFalse(cm.reconnecting.value)
         d.close()
     }
-
-    @Test fun noLinkShowsTheBluetoothFailureWithAWifiNote() {
-        val d = FakeDesktop(secret); val wifi = d.Listener("wifi").apply { down() }; val bt = d.Listener("bluetooth").apply { down() }
-        val (cm, _) = manager(d, wifi, bt)
-        await(what = "failed") { cm.state.value is LinkState.Failed }
-        val f = cm.state.value as LinkState.Failed
-        assertEquals(Stage.Computer, f.stage); assertNull(f.wifi); assertEquals("Not found on Wi-Fi", f.note)
-        d.close()
-    }
 }
 
 /**
  * End to end against the real desktop core (companiond --mock) over loopback TCP. Run:
- *   desktop/target/debug/companiond --mock --dev-tcp 41800 --no-lan   (prints DEV PAIRING json)
+ *   desktop/target/debug/companiond --mock --dev-tcp 41800   (prints DEV PAIRING json)
  *   KON_E2E_PAIRING='<that json + "tcp":"127.0.0.1:41800">' ./gradlew --offline testDebugUnitTest --tests '*MockDesktopE2eTest*'
  * Skipped when KON_E2E_PAIRING is not set.
  */
