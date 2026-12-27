@@ -56,13 +56,27 @@ impl League {
     }
 
     async fn run(&self, dirs: Vec<PathBuf>) {
+        let (mut found, mut last_scan, mut said) = (None::<PathBuf>, None::<std::time::Instant>, String::new());
+        let mut say = |m: String| if m != said { tracing::info!("league: {m}"); said = m; };
         loop {
-            if let Some(lf) = dirs.iter().find_map(|d| Lockfile::read(&d.join("lockfile"))) {
-                *self.1.lock().unwrap() = Some(lf.clone());
-                // Ends when the client closes or errors; then we fall back to "not running" and retry.
-                if let Err(e) = lcu::watch(&lf, |s| self.set(s)).await {
-                    tracing::debug!("league: LCU session ended: {e}");
+            // Folder of the running client first (a non-default install), then the usual places.
+            let list: Vec<PathBuf> = found.iter().cloned().chain(dirs.iter().cloned()).collect();
+            let mut hit = list.iter().find_map(|d| Lockfile::read(&d.join("lockfile")).map(|l| (d.clone(), l)));
+            if hit.is_none() && last_scan.is_none_or(|t| t.elapsed() > Duration::from_secs(15)) {
+                last_scan = Some(std::time::Instant::now());
+                found = running_client_dir().await;
+                hit = found.iter().find_map(|d| Lockfile::read(&d.join("lockfile")).map(|l| (d.clone(), l)));
+            }
+            match hit {
+                Some((dir, lf)) => {
+                    say(format!("lockfile found in {} (port {})", dir.display(), lf.port));
+                    *self.1.lock().unwrap() = Some(lf.clone());
+                    // Ends when the client closes or errors; then we fall back to "not running" and retry.
+                    if let Err(e) = lcu::watch(&lf, |s| self.set(s)).await {
+                        say(format!("could not follow the client in {}: {e}", dir.display()));
+                    }
                 }
+                None => say(format!("no lockfile: League is not running, or not installed in {}", list.iter().map(|d| d.display().to_string()).collect::<Vec<_>>().join(", "))),
             }
             *self.1.lock().unwrap() = None;
             self.set(Snapshot::default());
@@ -70,6 +84,32 @@ impl League {
         }
     }
 }
+
+/// `--install-directory=...` from a League client command line (quoted or not).
+fn install_dir(cmdline: &str) -> Option<PathBuf> {
+    const FLAG: &str = "--install-directory=";
+    let i = cmdline.find(FLAG)?;
+    let rest = &cmdline[i + FLAG.len()..];
+    let end = if i > 0 && cmdline.as_bytes()[i - 1] == b'"' { rest.find('"')? } else { rest.find(" --").unwrap_or(rest.len()) };
+    let d = rest[..end].trim();
+    (!d.is_empty()).then(|| PathBuf::from(d))
+}
+
+/// Install folder of a running League client, read from its own command line (read-only). Windows only.
+/// shortcut: one PowerShell call per scan (rate-limited by the caller); a native process API if it ever shows up in profiles.
+#[cfg(windows)]
+async fn running_client_dir() -> Option<PathBuf> {
+    use std::os::windows::process::CommandExt;
+    tokio::task::spawn_blocking(|| {
+        let out = std::process::Command::new("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-Command",
+                "Get-CimInstance Win32_Process -Filter \"Name='LeagueClientUx.exe' OR Name='LeagueClient.exe'\" | ForEach-Object { $_.CommandLine }"])
+            .creation_flags(0x0800_0000 /* CREATE_NO_WINDOW */).output().ok()?;
+        String::from_utf8_lossy(&out.stdout).lines().find_map(install_dir)
+    }).await.ok().flatten()
+}
+#[cfg(not(windows))]
+async fn running_client_dir() -> Option<PathBuf> { None }
 
 fn state_msg(s: &Snapshot) -> Value {
     let ready = s.ready.as_ref().map(|r| json!({"state":r.state,"timer":r.timer,"response":r.response}));
@@ -108,7 +148,7 @@ pub async fn run_session(l: std::sync::Arc<League>, mut from_phone: mpsc::Receiv
 
 /// Folders where a running League client keeps its `lockfile`. `LEAGUE_DIR` overrides (any install
 /// path); otherwise Riot's default `Riot Games\League of Legends` on common drives.
-/// shortcut: no process/registry lookup, an install elsewhere needs LEAGUE_DIR; add a process scan if users hit it.
+/// A client in another folder is found by `running_client_dir` (Windows).
 pub fn candidate_dirs() -> Vec<PathBuf> {
     if let Some(d) = std::env::var_os("LEAGUE_DIR") {
         return vec![PathBuf::from(d)];
@@ -131,6 +171,16 @@ mod tests {
         })
         .await
         .unwrap_or_else(|_| panic!("timed out; last {:?}", rx.borrow()))
+    }
+
+    #[test]
+    fn reads_install_dir_from_command_line() {
+        let q = r#""C:\Riot Games\League of Legends\LeagueClientUx.exe" "--riotclient-auth-token=x" "--install-directory=D:\Games\Riot Games\League of Legends" "--app-port=5"#;
+        assert_eq!(install_dir(q), Some(PathBuf::from(r"D:\Games\Riot Games\League of Legends")));
+        let u = r"LeagueClientUx.exe --install-directory=E:\LoL --app-port=5";
+        assert_eq!(install_dir(u), Some(PathBuf::from(r"E:\LoL")));
+        assert_eq!(install_dir(r"LeagueClientUx.exe --app-port=5"), None);
+        assert_eq!(install_dir(r#""--install-directory=""#), None);
     }
 
     #[tokio::test]

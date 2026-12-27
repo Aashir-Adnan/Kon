@@ -151,12 +151,42 @@ pub async fn answer_ready_check(lf: &Lockfile, accept: bool) -> Result<bool, Box
 async fn request(lf: &Lockfile, method: &str, path: &str) -> Result<(bool, Option<Value>), Box<dyn std::error::Error + Send + Sync>> {
     let mut s = open(lf).await?;
     s.write_all(format!("{method} {path} HTTP/1.0\r\nContent-Length: 0\r\nHost: 127.0.0.1:{}\r\nAuthorization: {}\r\nAccept: application/json\r\n\r\n", lf.port, lf.auth()).as_bytes()).await?;
-    let mut buf = Vec::new();
-    timeout(Duration::from_secs(5), s.read_to_end(&mut buf)).await?.ok(); // TLS close without close_notify is fine
-    let text = String::from_utf8_lossy(&buf);
-    let (head, body) = text.split_once("\r\n\r\n").unwrap_or((&text, ""));
+    let (mut buf, mut chunk) = (Vec::new(), [0u8; 4096]);
+    let end = tokio::time::Instant::now() + Duration::from_secs(5);
+    // Stop as soon as the response is complete: the client may keep the connection open even for HTTP/1.0.
+    while parse_http(&buf, false).is_none() {
+        match tokio::time::timeout_at(end, s.read(&mut chunk)).await {
+            Ok(Ok(n)) if n > 0 => buf.extend_from_slice(&chunk[..n]),
+            _ => break, // EOF, TLS close without close_notify, or timeout: use what we have
+        }
+    }
+    let (ok, body) = parse_http(&buf, true).ok_or("no HTTP response from the client")?;
+    Ok((ok, if ok { serde_json::from_slice(&body).ok() } else { None }))
+}
+
+/// (2xx?, body) once `buf` holds a whole HTTP response (Content-Length or chunked), or at `eof` with whatever arrived.
+fn parse_http(buf: &[u8], eof: bool) -> Option<(bool, Vec<u8>)> {
+    let split = buf.windows(4).position(|w| w == b"\r\n\r\n")?;
+    let head = String::from_utf8_lossy(&buf[..split]).to_lowercase();
+    let body = &buf[split + 4..];
     let ok = head.lines().next().unwrap_or("").split_whitespace().nth(1).is_some_and(|c| c.starts_with('2'));
-    Ok((ok, if ok { serde_json::from_str(body).ok() } else { None }))
+    let header = |n: &str| head.lines().find_map(|l| l.strip_prefix(n)).map(|v| v.trim().to_string());
+    if header("transfer-encoding:").is_some_and(|v| v.contains("chunked")) {
+        let (mut out, mut rest) = (Vec::new(), body);
+        loop {
+            let Some(i) = rest.windows(2).position(|w| w == b"\r\n") else { break };
+            let Ok(n) = usize::from_str_radix(String::from_utf8_lossy(&rest[..i]).split(';').next().unwrap_or("").trim(), 16) else { break };
+            if n == 0 { return Some((ok, out)) }
+            if rest.len() < i + 2 + n + 2 { break }
+            out.extend_from_slice(&rest[i + 2..i + 2 + n]);
+            rest = &rest[i + 2 + n + 2..];
+        }
+        return eof.then_some((ok, out));
+    }
+    match header("content-length:").and_then(|v| v.parse::<usize>().ok()) {
+        Some(n) if body.len() >= n => Some((ok, body[..n].to_vec())),
+        _ => eof.then(|| (ok, body.to_vec())),
+    }
 }
 
 /// Connect, subscribe, then read the current state (subscribe first so no change is missed) and
@@ -169,11 +199,12 @@ pub async fn watch(lf: &Lockfile, mut set: impl FnMut(Snapshot)) -> Result<(), B
         ws.send(Message::text(format!("[5,\"OnJsonApiEvent_{ev}\"]"))).await?;
     }
     let mut snap = Snapshot { running: true, ..Default::default() };
-    if let Some(p) = get(lf, PHASE_URI).await?.as_ref().and_then(Value::as_str) {
+    // A failed initial read is not fatal: the subscribed events still deliver the state.
+    if let Some(p) = get(lf, PHASE_URI).await.ok().flatten().as_ref().and_then(Value::as_str) {
         snap.phase = Phase::parse(p);
     }
     if snap.phase == Phase::ReadyCheck {
-        snap.ready = get(lf, READY_URI).await?.as_ref().and_then(ready_from);
+        snap.ready = get(lf, READY_URI).await.ok().flatten().as_ref().and_then(ready_from);
     }
     set(snap.clone());
     // Ready-check events can arrive before or after the phase event: keep the latest, show it only in ReadyCheck.
@@ -187,7 +218,7 @@ pub async fn watch(lf: &Lockfile, mut set: impl FnMut(Snapshot)) -> Result<(), B
             Some(PHASE_URI) => {
                 snap.phase = Phase::parse(ev["data"].as_str().unwrap_or("None"));
                 if snap.phase == Phase::ReadyCheck && ready.is_none() {
-                    ready = get(lf, READY_URI).await?.as_ref().and_then(ready_from);
+                    ready = get(lf, READY_URI).await.ok().flatten().as_ref().and_then(ready_from);
                 }
             }
             Some(READY_URI) => ready = ready_from(&ev["data"]),
@@ -212,6 +243,18 @@ mod tests {
             assert!(Lockfile::parse(bad).is_none(), "{bad}");
         }
         assert_eq!(l.auth(), "Basic cmlvdDpzM2NyM3QtcHc=");
+    }
+
+    #[test]
+    fn parses_http_responses_incrementally() {
+        let full = b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n\"Lobby\"abc";
+        assert!(parse_http(&full[..full.len() - 3], false).is_none(), "body not complete yet");
+        assert_eq!(parse_http(full, false), Some((true, b"\"Lobby\"abc".to_vec())));
+        let chunked = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\n\"Lo\r\n4\r\nbby\"\r\n0\r\n\r\n";
+        assert_eq!(parse_http(chunked, false), Some((true, b"\"Lobby\"".to_vec())));
+        assert!(parse_http(&chunked[..chunked.len() - 8], false).is_none());
+        assert_eq!(parse_http(b"HTTP/1.1 404 Not Found\r\n\r\nnope", true), Some((false, b"nope".to_vec())));
+        assert!(parse_http(b"HTTP/1.1 200 OK\r\nHost: x", true).is_none());
     }
 
     #[test]
