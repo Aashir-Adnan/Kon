@@ -35,7 +35,7 @@ anchor pads .1996 .3686 .8004 .8012           # where a page control sits, fract
 |---|---|---|
 | soundboard | `pads` | the pad grid (and the Sound Deck idle notice) |
 | spotify | `screen`, `volume` | now playing + transport; the PC volume bar |
-| clock | `focal` | the clock face (square works best) |
+| clock | `focal`, `day`, `date` | the clock face, centred on the frame (square); the weekday plaque; the date calendar |
 | claude | `focal` | session cards; the bottom edge is the floor the mascot walks |
 | launcher | `focal` | the app tile carousel |
 | league | `focal` | match state, Accept, countdown |

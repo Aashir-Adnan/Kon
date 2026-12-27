@@ -3,9 +3,6 @@ package app.companion.ui
 import java.time.LocalDateTime
 import java.time.format.TextStyle
 import java.util.Locale
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
 
 /** Pure clock maths: no Android, so it is unit-tested on the JVM. */
 
@@ -13,23 +10,14 @@ class HandAngles(val hour: Float, val minute: Float, val second: Float) // degre
 
 fun handAngles(h: Int, m: Int, s: Int) = HandAngles((h % 12) * 30f + m * 0.5f, m * 6f + s * 0.1f, s * 6f)
 
-/** Digital text: "07:05" (24h) or "7:05" + "AM" (12h, no leading zero). */
-class TimeText(val time: String, val suffix: String)
+/** The day for the plaque: "SATURDAY" (locale's full weekday name, upper case). */
+fun dayText(t: LocalDateTime, locale: Locale): String = t.dayOfWeek.getDisplayName(TextStyle.FULL_STANDALONE, locale).uppercase(locale)
 
-fun timeText(h: Int, m: Int, is24: Boolean): TimeText {
-    val mm = m.toString().padStart(2, '0')
-    return if (is24) TimeText("${h.toString().padStart(2, '0')}:$mm", "")
-    else TimeText("${if (h % 12 == 0) 12 else h % 12}:$mm", if (h < 12) "AM" else "PM")
-}
+/** The date for the calendar: day of month in the locale's digits ("26") and the month name ("DECEMBER"). */
+fun dateParts(t: LocalDateTime, locale: Locale): Pair<String, String> =
+    String.format(locale, "%d", t.dayOfMonth) to t.month.getDisplayName(TextStyle.FULL_STANDALONE, locale).uppercase(locale)
 
-fun weekdayText(t: LocalDateTime, locale: Locale) = t.dayOfWeek.getDisplayName(TextStyle.FULL, locale)
-fun monthText(t: LocalDateTime, locale: Locale) = t.month.getDisplayName(TextStyle.FULL, locale)
-
-/** "WEDNESDAY · 26 DECEMBER", weekday optional. */
-fun dateLine(t: LocalDateTime, weekday: Boolean, locale: Locale): String =
-    ((if (weekday) weekdayText(t, locale) + " · " else "") + t.dayOfMonth + " " + monthText(t, locale)).uppercase(locale)
-
-/** Milliseconds until the face next needs a redraw: the next second (analog) or the next minute (digital). */
+/** Milliseconds until the next redraw: the next second (perSecond) or the next minute. */
 fun msUntilNextTick(nowMs: Long, perSecond: Boolean): Long {
     val step = if (perSecond) 1000L else 60_000L
     return step - Math.floorMod(nowMs, step)
@@ -37,14 +25,3 @@ fun msUntilNextTick(nowMs: Long, perSecond: Boolean): Long {
 
 /** Night look from 22:00 to 05:59. */
 fun isNight(h: Int) = h >= 22 || h < 6
-
-const val DriftPeriodMin = 60
-
-/**
- * Burn-in drift: a slow figure-eight, one step per minute, so no pixel stays lit. Returns (x, y) in the unit
- * [radius]; it is a snap, not an animation, so reduced motion needs nothing special.
- */
-fun driftOffset(minuteOfDay: Int, radius: Float): Pair<Float, Float> {
-    val a = 2 * PI * (Math.floorMod(minuteOfDay, DriftPeriodMin)) / DriftPeriodMin
-    return Pair((cos(a) * radius).toFloat(), (sin(2 * a) * radius * 0.6).toFloat())
-}
