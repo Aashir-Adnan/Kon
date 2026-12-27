@@ -52,7 +52,7 @@ const T = {
   },
   // Wi-Fi link + which transport carries each phone (UiState.transports["wifi"], .firewall, phones[].via)
   links: {
-    aria: "Links", bt: "Bluetooth", wifi: "Wi-Fi", via: { wifi: "on Wi-Fi", bluetooth: "on Bluetooth" },
+    aria: "Links", bt: "Bluetooth", wifi: "Wi-Fi", via: { wifi: "on Wi-Fi", bluetooth: "on Bluetooth" }, on: (v) => `Connected ${v}`, offline: (a) => `Offline · last seen ${a}`,
     btState: { ready: "Ready", off: "Off", "no-adapter": "No adapter", unsupported: "Not supported", error: "Error", wait: "Starting…" },
   },
   wifi: {

@@ -19,6 +19,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import app.companion.ui.*
@@ -71,6 +72,11 @@ class MainActivity : ComponentActivity() {
             val r = object : android.content.BroadcastReceiver() { override fun onReceive(c: android.content.Context?, i: Intent?) { permTick++; if (i?.getIntExtra(BluetoothAdapter.EXTRA_STATE, 0) == BluetoothAdapter.STATE_ON) link.restart() } }
             ctx.registerReceiver(r, android.content.IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED)); onDispose { ctx.unregisterReceiver(r) }
         }
+        DisposableEffect(Unit) { // joined a (new) network: retry now instead of waiting out the backoff
+            val cm = ctx.getSystemService(android.net.ConnectivityManager::class.java)
+            val cb = object : android.net.ConnectivityManager.NetworkCallback() { override fun onAvailable(n: android.net.Network) { if (link.state.value is LinkState.Failed) link.restart() } }
+            runCatching { cm?.registerDefaultNetworkCallback(cb) }; onDispose { runCatching { cm?.unregisterNetworkCallback(cb) } }
+        }
         val btPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
             permTick++; link.restart()
             // Denied with no rationale = "don't ask again": Android shows no popup any more, so send them to the app's permission page.
@@ -119,6 +125,7 @@ class MainActivity : ComponentActivity() {
 
         @Suppress("UNUSED_VARIABLE") val tick = permTick
         val deck by link.soundDeck.state.collectAsState()
+        val reconnecting by link.reconnecting.collectAsState()
         val media by link.media.state.collectAsState()
         val launchSt by link.launch.state.collectAsState()
         val match by link.match.state.collectAsState()
@@ -160,7 +167,7 @@ class MainActivity : ComponentActivity() {
                     state is LinkState.NotPaired -> { bannerAt = Alignment.BottomEnd; PairFlow({ store.save(it); justPaired = true; link.restart() }, startScanning = scanNow) }
                     state is LinkState.Connecting && justPaired && rows.none { it.status == StageStatus.Bad } -> PairingWaitScreen(pc) { store.clear(); justPaired = false; link.restart() }
                     rows.any { it.status != StageStatus.Ok } -> { bannerAt = Alignment.TopCenter; ChecklistScreen(pc, rows, onFix, gear, (state as? LinkState.Failed)?.note) } // name left, gear right
-                    else -> HomeScreen(host, enabledPages(HomePages, disabled))
+                    else -> Box(Modifier.graphicsLayer { alpha = if (reconnecting) .4f else 1f }) { HomeScreen(host, enabledPages(HomePages, disabled)) } // dimmed while the link is down: nothing on it reaches the PC
                 }
                 // On every screen, not only the deck: an update must be reachable while disconnected too.
                 update?.takeIf { !dismissed }?.let { u ->
@@ -169,7 +176,10 @@ class MainActivity : ComponentActivity() {
                 }
                 if (flash && state is LinkState.Connected) ConnectedFlash() // overlay: the deck below is live, no input blocked
                 CmdNotice(link.fails, deck.status, Modifier.align(Alignment.BottomCenter).displayCutoutPadding().padding(bottom = 12.dp)) // a pad/media command had no effect: say why
-                BatteryChip(Modifier.align(Alignment.TopEnd).padding(10.dp)) // the status bar is hidden; this is the only battery readout
+                Row(Modifier.align(Alignment.TopEnd).padding(10.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+                    if (state is LinkState.Connected) LinkChip((state as LinkState.Connected).via, reconnecting) // always says which link carries the home, or that it is down
+                    BatteryChip() // the status bar is hidden; this is the only battery readout
+                }
             }
         }
     }

@@ -66,6 +66,9 @@ class ConnectionManager(private val ctx: Context, private val store: PairingStor
     private val modules: Map<String, Module> = listOf<Module>(soundDeck, media, claude, launch, match).associateBy { it.name } // module registry
     private val _state = MutableStateFlow<LinkState>(if (store.load() == null) LinkState.NotPaired else LinkState.Connecting("..."))
     val state: StateFlow<LinkState> = _state
+    private val _reconnecting = MutableStateFlow(false)
+    /** The link dropped and the [graceMs] retry is running: [state] still says Connected, but nothing reaches the PC. */
+    val reconnecting: StateFlow<Boolean> = _reconnecting
     private val usb by lazy { UsbAccessoryTransport(ctx) }
     @Volatile private var session: Session? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -105,11 +108,12 @@ class ConnectionManager(private val ctx: Context, private val store: PairingStor
     /** Publish, except that while a dropped link is in its grace period only a new connection is shown. */
     private fun show(s: LinkState) = synchronized(lk) { if (s !is LinkState.Connected && grace != null) deferred = s else _state.value = s }
 
-    private fun connected(via: String, r: Ready) = synchronized(lk) { grace?.cancel(); grace = null; deferred = null; linkUp = true; _state.value = LinkState.Connected(via, r) }
+    private fun connected(via: String, r: Ready) = synchronized(lk) { grace?.cancel(); grace = null; deferred = null; linkUp = true; _reconnecting.value = false; _state.value = LinkState.Connected(via, r) }
 
     /** The link is really gone: modules reset, queued commands are given up on. */
     private fun endLink() {
         synchronized(lk) { grace?.cancel(); grace = null }
+        _reconnecting.value = false
         if (!linkUp) return
         linkUp = false
         val n = outbox.clear()
@@ -119,7 +123,7 @@ class ConnectionManager(private val ctx: Context, private val store: PairingStor
 
     /** A link dropped: keep showing it (and keep module state) for [graceMs] while the loop tries every transport. */
     private fun startGrace(via: String) = synchronized(lk) {
-        deferred = null
+        deferred = null; _reconnecting.value = true
         val g = scope.launch(start = CoroutineStart.LAZY) {
             delay(graceMs)
             val d = synchronized(lk) {

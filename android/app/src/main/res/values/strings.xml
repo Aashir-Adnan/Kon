@@ -197,6 +197,11 @@
     <string name="lg_err_late">Too late: the ready check already ended</string>
     <string name="lg_err_fail">Couldn\'t reach the League client</string>
     <string name="battery_desc">Phone battery %1$d%%</string>
+    <!-- which link carries the home (LinkChip) -->
+    <string name="link_wifi">Connected via Wi-Fi</string>
+    <string name="link_bluetooth">Connected via Bluetooth</string>
+    <string name="link_other">Connected via %1$s</string>
+    <string name="link_reconnecting">Link lost, reconnecting…</string>
     <!-- a command from the phone had no effect (CmdNotice) -->
     <string name="cmd_no_link">Not connected to the PC</string>
     <string name="cmd_no_answer">The PC did not answer</string>

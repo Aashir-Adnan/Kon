@@ -224,6 +224,32 @@ class FailoverTest {
         d.close()
     }
 
+    /** Phone and PC on different networks: Wi-Fi keeps failing, so Bluetooth must be tried, and both keep being retried with no restart. */
+    @Test fun afterAFailureBothTransportsAreRetriedUntilOneComesBack() {
+        val d = FakeDesktop(secret); val wifi = d.Listener("wifi").apply { down() }; val bt = d.Listener("bluetooth").apply { down() }
+        val (cm, _) = manager(d, wifi, bt)
+        await(what = "failed") { cm.state.value is LinkState.Failed }
+        bt.up() // back in range: the retry loop finds it on its own
+        await(what = "bluetooth") { (cm.state.value as? LinkState.Connected)?.via == "bluetooth" }
+        assertFalse(cm.reconnecting.value)
+        wifi.up() // same network again: failback to Wi-Fi
+        await(what = "wifi") { (cm.state.value as? LinkState.Connected)?.via == "wifi" }
+        d.close()
+    }
+
+    /** While a dropped link is retried the state still says Connected; [ConnectionManager.reconnecting] tells the UI it is not live. */
+    @Test fun aDroppedLinkIsFlaggedAsReconnectingUntilItIsBackOrGivenUp() {
+        val d = FakeDesktop(secret); val wifi = d.Listener("wifi"); val bt = d.Listener("bluetooth").apply { down() }
+        val (cm, _) = manager(d, wifi, bt)
+        await(what = "wifi") { cm.state.value is LinkState.Connected }
+        wifi.down()
+        await(what = "reconnecting") { cm.reconnecting.value }
+        assertTrue(cm.state.value is LinkState.Connected) // grace: modules keep their state
+        await(what = "given up") { cm.state.value !is LinkState.Connected }
+        assertFalse(cm.reconnecting.value)
+        d.close()
+    }
+
     @Test fun noLinkShowsTheBluetoothFailureWithAWifiNote() {
         val d = FakeDesktop(secret); val wifi = d.Listener("wifi").apply { down() }; val bt = d.Listener("bluetooth").apply { down() }
         val (cm, _) = manager(d, wifi, bt)
