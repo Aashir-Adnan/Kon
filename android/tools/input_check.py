@@ -5,6 +5,8 @@ Runs the debug DemoActivity on ONE device or emulator (debug APK installed):
   controls  each control type is found on its page, touched the way a person would (tap, hold, slider tap), and its action
             fires: DemoActivity logs `KonProbe: hit <page>:<control>`. Controls with no action of their own (avatar quote,
             session cards, clock face) must change what is on screen.
+  settings  the real app paired to a PC that never answers stays on the connection checklist: its gear (Settings) opens the
+            garage and the back gesture returns to the checklist; the garage board's always-on Settings card is not a control.
   layout    the clock face's centre is the screen centre (within 3 px), on this screen and at 16:9 (wm size override).
   swipes    on every page a swipe from the middle, over its focal stage, ends with the NEXT page filling the screen, forward
             and back. A page clipped part-way off screen is a failure (0.5.2: the launcher carousel swallowed the fling and
@@ -169,6 +171,40 @@ def check_layout(w, h):
     return fails
 
 
+def check_settings(w, h):
+    """Checklist gear -> garage -> back, in the real MainActivity (a pairing whose PC is a closed port keeps the checklist up)."""
+    fails = []
+    dead = '{"v":1,"name":"DeadPC","secret":"AAAAAAAAAAAAAAAAAAAAAA==","tcp":"127.0.0.1:9"}'
+    for perm in ("BLUETOOTH_CONNECT", "POST_NOTIFICATIONS"):  # no permission popups in front of the checklist
+        adb("shell", "pm", "grant", "app.companion", "android.permission." + perm, check=False)
+    adb("shell", f"am start -S -n app.companion/.DemoActivity --es pair '{dead}'")
+    time.sleep(8)
+    gear = lambda n: n.get("content-desc") == "Settings"
+    garage = lambda r: any(n.get("content-desc") == "Guide" for n in r.iter("node"))
+    root = dump()
+    g = pick(root, gear, w)
+    if g is None or garage(root): fails.append("checklist: no Settings gear (or not on the checklist)")
+    else:
+        over = [n.get("content-desc") for n in root.iter("node") if n is not g and n.get("content-desc") and not (lambda o: o[2] <= box(g)[0] or o[0] >= box(g)[2] or o[3] <= box(g)[1] or o[1] >= box(g)[3])(box(n))]
+        print(("ok  " if not over else "FAIL") + " checklist Settings gear not covered")
+        if over: fails.append(f"checklist Settings gear covered by {over}")
+        b = box(g); x, y = str((b[0] + b[2]) // 2), str((b[1] + b[3]) // 2)
+        adb("shell", "input", "swipe", x, y, x, y, "100"); time.sleep(2)
+        ok = garage(dump()); print(("ok  " if ok else "FAIL") + " checklist Settings gear opens the garage")
+        if not ok: fails.append("checklist Settings gear: tap did nothing")
+        adb("shell", "input", "keyevent", "4"); time.sleep(1.5)
+        r = dump(); ok = not garage(r) and pick(r, gear, w) is not None
+        print(("ok  " if ok else "FAIL") + " back from the garage returns to the checklist")
+        if not ok: fails.append("garage from checklist: back did not return to the checklist")
+    adb("shell", "pm", "clear", "app.companion")  # drop the dead pairing
+    start(6, [])
+    card = [n for n in dump().iter("node") if n.get("content-desc", "").startswith("Settings")]
+    ok = bool(card) and all(n.get("clickable") == "false" and n.get("checkable") == "false" for n in card)
+    print(("ok  " if ok else "FAIL") + " garage board Settings card is not a control")
+    if not ok: fails.append(f"garage board Settings card: {[(n.get('clickable'), n.get('checkable')) for n in card] or 'not found'}")
+    return fails
+
+
 def swipe(w, h, d):
     x0, x1 = (int(w * .62), int(w * .02)) if d > 0 else (int(w * .38), int(w * .98))
     adb("shell", "input", "swipe", str(x0), str(h // 2), str(x1), str(h // 2), "400")
@@ -201,7 +237,7 @@ def main():
         while settled(dump(), w) not in (None, "club"): swipe(w, h, -1)
         fails = check_swipes(w, h)
     else:
-        fails = check_controls(w, h) + check_layout(w, h)
+        fails = check_controls(w, h) + check_layout(w, h) + check_settings(w, h)
         start(0, [])
         fails += check_swipes(w, h)
     print("\nall passed" if not fails else "\n" + "\n".join("FAIL " + f for f in fails))

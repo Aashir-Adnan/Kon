@@ -158,6 +158,7 @@ class MainActivity : ComponentActivity() {
         Surface(Modifier.fillMaxSize(), color = Deck.bg) {
             Box(Modifier.fillMaxSize()) {
                 var bannerAt = Alignment.BottomEnd // the update banner goes where this screen has a free corner (home: bottom right, the grass)
+                var gearAt = false // this screen has the Settings gear top-right: the chips sit left of it, not over it
                 when {
                     page == Page.Pair -> { bannerAt = Alignment.BottomEnd; PairFlow({ store.save(it); justPaired = true; page = Page.Main; link.restart() }, startScanning = true, onClose = { page = Page.Main }) }
                     page == Page.Guide -> { bannerAt = Alignment.BottomCenter; guide({ page = Page.Pair }, { page = Page.Main }) } // stepper + close on top, next bottom-right
@@ -167,7 +168,7 @@ class MainActivity : ComponentActivity() {
                     state is LinkState.NotPaired && !onboarded -> { bannerAt = Alignment.BottomCenter; guide({ store.onboarded = true; onboarded = true; scanNow = true }, { store.onboarded = true; onboarded = true }) }
                     state is LinkState.NotPaired -> { bannerAt = Alignment.BottomEnd; PairFlow({ store.save(it); justPaired = true; link.restart() }, startScanning = scanNow) }
                     state is LinkState.Connecting && justPaired && rows.none { it.status == StageStatus.Bad } -> PairingWaitScreen(pc) { store.clear(); justPaired = false; link.restart() }
-                    rows.any { it.status != StageStatus.Ok } -> { bannerAt = Alignment.TopCenter; ChecklistScreen(pc, rows, onFix, gear, (state as? LinkState.Failed)?.note) } // name left, gear right
+                    rows.any { it.status != StageStatus.Ok } -> { bannerAt = Alignment.TopCenter; gearAt = true; ChecklistScreen(pc, rows, onFix, gear, (state as? LinkState.Failed)?.note) } // name left, gear right
                     else -> Box(Modifier.graphicsLayer { alpha = if (reconnecting) .4f else 1f }) { HomeScreen(host, enabledPages(HomePages, disabled)) } // dimmed while the link is down: nothing on it reaches the PC
                 }
                 // On every screen, not only the deck: an update must be reachable while disconnected too.
@@ -177,7 +178,7 @@ class MainActivity : ComponentActivity() {
                 }
                 if (flash && state is LinkState.Connected) ConnectedFlash() // overlay: the deck below is live, no input blocked
                 CmdNotice(link.fails, deck.status, Modifier.align(Alignment.BottomCenter).displayCutoutPadding().padding(bottom = 12.dp)) // a pad/media command had no effect: say why
-                Row(Modifier.align(Alignment.TopEnd).padding(10.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+                Row(Modifier.align(Alignment.TopEnd).displayCutoutPadding().padding(top = 10.dp, end = if (gearAt) 64.dp else 10.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
                     if (state is LinkState.Connected) LinkChip((state as LinkState.Connected).via, reconnecting) // always says which link carries the home, or that it is down
                     BatteryChip() // the status bar is hidden; this is the only battery readout
                 }

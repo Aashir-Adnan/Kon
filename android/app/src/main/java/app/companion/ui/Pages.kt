@@ -226,10 +226,11 @@ private fun PageCard(p: HomePage, on: Boolean, setPage: (String, Boolean) -> Uni
     val title = stringResource(p.title)
     val state = stringResource(if (p.required) R.string.state_always_on else if (on) R.string.state_on else R.string.state_off)
     Row(modifier
-        .semantics(mergeDescendants = true) { contentDescription = title; role = Role.Switch; stateDescription = state
-            if (!p.required) onClick { setPage(p.id, !on); true } }
+        .semantics(mergeDescendants = true) { contentDescription = title; stateDescription = state
+            if (!p.required) { role = Role.Switch; onClick { setPage(p.id, !on); true } } }
+        // a required page is a label, not a control: no switch role, no press, no card behind it, only the lock
         .then(if (p.required) Modifier else Modifier.pressable(onTap = { setPage(p.id, !on) }))
-        .graphicsLayer { alpha = dim }.panel(Deck.bezel).padding(start = 8.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+        .graphicsLayer { alpha = dim }.then(if (p.required) Modifier else Modifier.panel(Deck.bezel)).padding(start = 8.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
         Ic(p.icon, tint = if (on) Deck.hi else Deck.dim, size = 18.dp)
         Label(title, Modifier.weight(1f), size = 11.sp, align = androidx.compose.ui.text.style.TextAlign.Start)
         if (p.required) Box(Modifier.size(48.dp), Alignment.Center) { Ic(R.drawable.ic_lock, tint = Deck.dim, size = 16.dp) } else Toggle(on, null, title)
