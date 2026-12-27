@@ -22,10 +22,18 @@ pub fn lan_scope(ip: Ipv4Addr) -> bool {
     (ip.is_private() || ip.is_link_local()) && !ip.is_loopback()
 }
 
+/// Host-only adapters of VMs/containers (Hyper-V "vEthernet (WSL)", Docker, VirtualBox, VMware) have private
+/// addresses no phone can reach; advertising them sends the phone to a dead address.
+pub fn virtual_adapter(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    ["vethernet", "wsl", "hyper-v", "docker", "virtualbox", "vbox", "vmware", "vmnet", "br-", "virbr", "veth"].iter().any(|v| n.contains(v))
+}
+
 fn lan_ips() -> Vec<Ipv4Addr> {
     let mut v: Vec<Ipv4Addr> = if_addrs::get_if_addrs()
         .unwrap_or_default()
         .into_iter()
+        .filter(|i| !virtual_adapter(&i.name))
         .filter_map(|i| match i.ip() {
             IpAddr::V4(ip) if lan_scope(ip) => Some(ip),
             _ => None,
@@ -154,6 +162,16 @@ mod tests {
         }
         for no in ["127.0.0.1", "8.8.8.8", "100.64.0.1", "172.32.0.1", "0.0.0.0"] {
             assert!(!lan_scope(no.parse().unwrap()), "{no}");
+        }
+    }
+
+    #[test]
+    fn virtual_adapters_are_not_advertised() {
+        for v in ["vEthernet (WSL (Hyper-V firewall))", "vEthernet (Default Switch)", "docker0", "VirtualBox Host-Only Network", "VMware Network Adapter VMnet8", "br-3f2a", "virbr0"] {
+            assert!(virtual_adapter(v), "{v}");
+        }
+        for real in ["Wi-Fi", "Ethernet", "wlan0", "eth0", "enp3s0", "WLAN"] {
+            assert!(!virtual_adapter(real), "{real}");
         }
     }
 

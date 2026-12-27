@@ -85,9 +85,9 @@ async fn session(app: &Arc<Companion>, mut io: Io, label: &str, transport: &'sta
             };
             if m["type"] == "result" {
                 let (module, id) = (m["module"].as_str().unwrap_or_default(), m["id"].as_str().unwrap_or_default());
-                if let Some((cmd, _)) = open_w.lock().unwrap().remove(&(module.to_string(), id.to_string())) {
+                if let Some((cmd, at)) = open_w.lock().unwrap().remove(&(module.to_string(), id.to_string())) {
                     let code = (m["ok"] != true).then(|| m["code"].as_str().unwrap_or("failed"));
-                    app_w.command_done(&phone_w, transport, module, &cmd, code);
+                    app_w.command_done(&phone_w, transport, module, &cmd, code, Some(at.elapsed().as_millis()));
                 }
             }
             match write_msg(&mut wr, &m, seal.as_mut()).await {
@@ -162,7 +162,7 @@ async fn session(app: &Arc<Companion>, mut io: Io, label: &str, transport: &'sta
                         if matches!(c.as_str(), "sound.press" | "sound.play") { app.note_press() }
                         match &id {
                             Some(id) => track(app, &phone_id, transport, &open_cmds, m, id, c),
-                            None => app.command_done(&phone_id, transport, m, c, None), // no id: no result to wait for (older phones)
+                            None => app.command_done(&phone_id, transport, m, c, None, None), // no id: no result to wait for (older phones)
                         }
                     }
                     // Never wait on one module here: this loop also carries every other module's commands and the
@@ -171,7 +171,7 @@ async fn session(app: &Arc<Companion>, mut io: Io, label: &str, transport: &'sta
                         let code = if matches!(e, mpsc::error::TrySendError::Full(_)) { "busy" } else { "unavailable" };
                         match (&cmd, id) {
                             (Some(_), Some(id)) => { let _ = ctl.send(wrap(m, json!({"type":"result","id":id,"ok":false,"code":code}))); }
-                            (Some(c), None) => app.command_done(&phone_id, transport, m, c, Some(code)),
+                            (Some(c), None) => app.command_done(&phone_id, transport, m, c, Some(code), None),
                             _ => {}
                         }
                     }
@@ -195,7 +195,7 @@ fn track(app: &Companion, phone: &str, transport: &'static str, open: &Mutex<Has
     let stale: Vec<_> = o.iter().filter(|(_, (_, t))| t.elapsed() > Duration::from_secs(10)).map(|(k, _)| k.clone()).collect();
     for k in stale {
         if let Some((c, _)) = o.remove(&k) {
-            app.command_done(phone, transport, &k.0, &c, Some("no-result"));
+            app.command_done(phone, transport, &k.0, &c, Some("no-result"), None);
         }
     }
     if o.len() < 512 {

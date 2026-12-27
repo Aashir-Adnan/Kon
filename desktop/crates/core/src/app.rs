@@ -297,12 +297,19 @@ impl Companion {
         }
     }
     /// One log line per phone command and its outcome (never the payload), and the phone row's last command.
-    pub(crate) fn command_done(&self, phone: &str, transport: &'static str, module: &str, command: &str, code: Option<&str>) {
+    /// `ms`: from receipt to the module's result (None = nothing to wait for). The line names the steps reached, so a
+    /// report says where a command stopped: no line at all = it never reached this PC.
+    pub(crate) fn command_done(&self, phone: &str, transport: &'static str, module: &str, command: &str, code: Option<&str>, ms: Option<u128>) {
         // a slider drag / image fetch sends dozens: their successes would push everything else out of the 30-line log
         if code.is_none() && matches!(command, "media.volume" | "sound.image") {
             return;
         }
-        self.event(transport, &format!("command {module} {command}: {}", code.unwrap_or("ok")));
+        let steps = match (code, ms) {
+            (Some("no-result"), _) => "received and acked, the module never answered".to_string(),
+            (_, Some(ms)) => format!("received, acked, result after {ms} ms"),
+            (_, None) => "received and acked".to_string(),
+        };
+        self.event(transport, &format!("command {module} {command}: {} ({steps})", code.unwrap_or("ok")));
         let at_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
         let v = LastCommand { module: module.into(), command: command.into(), ok: code.is_none(), code: code.map(Into::into), at_ms };
         self.last_command.lock().unwrap().insert(phone.into(), v);
