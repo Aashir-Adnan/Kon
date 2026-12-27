@@ -166,6 +166,8 @@
     <string name="launch_link_add">Add link</string>
     <string name="launch_asking">Asking the PC…</string>
     <string name="launch_add">Add</string>
+    <string name="launch_edit">Edit</string>
+    <string name="launch_done">Done</string>
     <string name="launch_remove">Remove %1$s</string>
     <!-- league page -->
     <string name="lg_update_t">Update Kön on your PC</string>

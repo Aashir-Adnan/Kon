@@ -22,7 +22,7 @@ SERIAL = sys.argv[sys.argv.index("-s") + 1] if "-s" in sys.argv else None
 PAIR = sys.argv[sys.argv.index("--pair") + 1] if "--pair" in sys.argv else None
 PAGES = ["club", "living", "clock", "claude", "launch", "league", "garage"]
 TAP, HOLD, UI = "tap", "hold", "ui"  # UI: no action, the screen must change
-# (page index, extra DemoActivity args, attribute, value, gesture, expected log hit or UI)
+# (page index, extra DemoActivity args, attribute, value, gesture, expected log hit or UI[, content-desc tapped first])
 CONTROLS = [
     (0, [], "text", "Airhorn", TAP, "club:pad"),
     (0, [], "text", "Memes", TAP, "club:board"),
@@ -34,8 +34,12 @@ CONTROLS = [
     (3, [], "content-desc", "website: Finished", TAP, UI),  # a side card comes to the centre
     (3, ["--es", "idle", "hooks"], "text", "Install hooks", TAP, "claude:hooks"),
     (4, [], "content-desc", "Discord", TAP, "launch:run"),
-    (4, [], "content-desc", "Remove Discord (hold)", HOLD, "launch:remove"),
-    (4, ["--es", "idle", "launch"], "text", "Add here", TAP, "launch:add"),
+    (4, [], "content-desc", "Remove Discord (hold)", HOLD, None),  # no remove outside edit mode (checked below)
+    (4, [], "content-desc", "Remove Discord (hold)|Remove Browser (hold)|Remove Spotify (hold)", HOLD, "launch:remove", "Edit"),
+    (4, [], "content-desc", "Add", TAP, "launch:add", "Edit"),
+    (4, [], "content-desc", "Done", TAP, UI, "Edit"),
+    (4, ["--es", "idle", "launch"], "text", "Add here", TAP, UI),  # opens edit mode
+    (4, ["--es", "idle", "launch"], "content-desc", "Add", TAP, "launch:add", "~Add here"),
     (5, [], "text", "Accept", TAP, "league:accept"),
     (5, [], "content-desc", "Decline match (hold)", HOLD, "league:decline"),
     (6, [], "content-desc", "Guide", TAP, "garage:guide"),
@@ -64,6 +68,23 @@ def box(n):
     return tuple(map(int, re.findall(r"-?\d+", n.get("bounds"))))
 
 
+def pick(root, ok, w):
+    """The matching node nearest the screen centre. uiautomator does not clip to a scroller, so a tile that slid past the
+    carousel's edge still looks on screen; the centred one is the one a person would touch."""
+    ns = [n for n in root.iter("node") if ok(n) and box(n)[2] - box(n)[0] > 8 and box(n)[0] >= 0 and box(n)[2] <= w]
+    return min(ns, key=lambda n: abs((box(n)[0] + box(n)[2]) / 2 - w / 2), default=None)
+
+
+def seek(root, ok, w, h):
+    """pick(), scrolling a carousel along when the node is past its end (end tiles sit after the last app); short drags stay on
+    the page. Returns (node, the dump it was found in)."""
+    for _ in range(5):
+        n = pick(root, ok, w)
+        if n is not None: return n, root
+        adb("shell", "input", "swipe", str(int(w * .6)), str(h // 2), str(int(w * .4)), str(h // 2), "300"); time.sleep(1.5); root = dump()
+    return None, root
+
+
 def size():
     out = adb("shell", "wm", "size")
     w, h = map(int, (re.search(r"Override size: (\d+)x(\d+)", out) or re.search(r"(\d+)x(\d+)", out)).groups())
@@ -87,12 +108,25 @@ def start(page, extra):
 
 def check_controls(w, h):
     fails = []
-    for page, extra, attr, val, gesture, want in CONTROLS:
+    for page, extra, attr, val, gesture, want, *first in CONTROLS:
         start(page, extra)
         root = dump()
+        for f in first:  # e.g. Edit before a remove button exists; "~text" matches by text
+            a_, v_ = ("text", f[1:]) if f.startswith("~") else ("content-desc", f)
+            m, root = seek(root, lambda m: m.get(a_) == v_, w, h)
+            if m is None: fails.append(f"{PAGES[page]} {f!r}: not found"); break
+            b = box(m); adb("shell", "input", "swipe", *[str(v) for v in ((b[0] + b[2]) // 2, (b[1] + b[3]) // 2) * 2], "100")
+            time.sleep(1.5); root = dump()
+        else:
+            first = []
+        if first: continue
         pat = re.compile("^(?:" + "|".join(map(re.escape, val.split("|"))) + ")$", re.I)  # "|" separates alternatives
-        n = next((n for n in root.iter("node") if pat.match(n.get(attr, ""))), None)
+        n, root = (pick(root, lambda n: pat.match(n.get(attr, "")), w), root) if want is None else seek(root, lambda n: pat.match(n.get(attr, "")), w, h)
         name = f"{PAGES[page]} {val.split('|')[0]!r}"
+        if want is None:  # must not be there
+            print(("ok  " if n is None else "FAIL") + f" {name} absent")
+            if n is not None: fails.append(f"{name}: shown but should not be")
+            continue
         if n is None: fails.append(f"{name}: not found"); continue
         x0, y0, x1, y1 = box(n); x, y = str((x0 + x1) // 2), str((y0 + y1) // 2)
         adb("logcat", "-c")
