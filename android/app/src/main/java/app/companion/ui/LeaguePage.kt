@@ -19,6 +19,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.State
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
@@ -81,48 +83,8 @@ fun leagueView(m: MatchState): LeagueView = when {
     }
 }
 
-/** Beam colour (and the state title's colour) per state. */
-private fun tint(t: Tone): Color = when (t) {
-    Tone.Dim -> Deck.dim; Tone.Calm -> Deck.accent; Tone.Queue -> Deck.warn; Tone.Alert -> Deck.hi; Tone.Ok -> Deck.ok
-}
-
-/** League page: the club's DJ screen shows the state; on a ready check it adds Accept, a countdown and a small hold-to-decline. The beams take the state colour. */
-@Composable
-fun LeaguePage(m: MatchState, a: MatchActions, active: Boolean) {
-    val v = leagueView(m)
-    val t = rememberSceneClock(active)
-    val reduced = rememberReducedMotion()
-    val beam by animateColorAsState(tint(v.tone), if (reduced) snap() else tween(Tokens.Motion.DurGlow, easing = Tokens.Motion.easeInOut), label = "beam")
-    val on = if (m.running) 1f else .35f
-    Box(Modifier.fillMaxSize()) {
-    SceneView(rememberScene("league"), fx = { l, s ->
-        if (l.name.startsWith("crowd")) { val i = l.name.last() - '0'; val ms = Tokens.Motion.LoopBob + i * 80; dy = -wave(t.value, ms, i * 420f / ms) * 0.0055f * s.h * on }
-        else if (l.name == "beams" || l.name == "glow") { filter = ColorFilter.tint(beam, BlendMode.Modulate); alpha = on * (1f - .3f * wave(t.value, Tokens.Motion.LoopBreathe)) }
-    }) { sc ->
-        with(sc) { Box(Modifier.anchor("focal"), Alignment.Center) {
-            if (m.supported && !m.running) IdleScreen(R.drawable.ic_desktop, stringResource(R.string.lg_closed_t), "", active) else Centre(m, v, a)
-        } }
-    }
-    if (m.canAnswer) ReadyCheck(a)
-    }
-}
-
-@Composable
-private fun Centre(m: MatchState, v: LeagueView, a: MatchActions) {
-    if (m.canAnswer) return // the ready check is drawn over the whole page
-    Column(Modifier.fillMaxSize().padding(4.dp), Arrangement.spacedBy(6.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
-        Plaque {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Label(stringResource(v.title), size = 16.sp, color = if (v.tone == Tone.Dim) Deck.text else tint(v.tone))
-                if (m.phase == "Matchmaking" && m.queuedAt != null) Elapsed(m.queuedAt)
-            }
-        }
-        if (m.canFind) GoldButton(stringResource(R.string.lg_find), a.find, Modifier.widthIn(min = 150.dp).height(40.dp))
-        m.answerError?.let { Body(stringResource(when (it) { "not-pending" -> R.string.lg_err_late; "not-in-lobby" -> R.string.lg_err_lobby; "refused" -> R.string.lg_err_refused; else -> R.string.lg_err_fail }), color = Deck.danger, size = 13.sp) }
-    }
-}
-
-// Own drawing, in the spirit of a queue pop-up: a ring around a dim landscape, a gold emblem, serif title, wide Accept. No Riot art, logos or fonts.
+// One popup for every state (own drawing, in the spirit of a queue pop-up): gold outer ring, cyan ring, a dim landscape, a gold emblem,
+// serif caps title, a small line and one wide bottom button. Only the words and the button change. No Riot art, logos or fonts.
 private val Gold = Color(0xFFD4AF5A)
 private val GoldDk = Color(0xFF8F7232)
 private val Cyan = Color(0xFF3FC8F0)
@@ -130,33 +92,47 @@ private val Cream = Color(0xFFF0E6D2)
 private val Night = Color(0xFF050B14)
 private val Teal = Color(0xFF0E3A44)
 
-/** The ready check, drawn over the whole page: ring countdown around a dim landscape, emblem, title, Accept, small hold-to-decline. */
+/** League page: the same popup in every state. The ring counts down only during a ready check; otherwise it stays full. */
 @Composable
-private fun ReadyCheck(a: MatchActions) {
+fun LeaguePage(m: MatchState, a: MatchActions, active: Boolean) {
+    val v = leagueView(m)
     val reduced = rememberReducedMotion()
-    var left by remember { mutableIntStateOf(TOTAL_S) } // the countdown runs on the phone from the moment the check appears
-    LaunchedEffect(Unit) { while (left > 0) { delay(1000); left-- } }
-    val enter by animateFloatAsState(1f, if (reduced) snap() else tween(Mo.DurMed), label = "ready-in")
-    BoxWithConstraints(Modifier.fillMaxSize().graphicsLayer { alpha = enter; scaleX = .95f + .05f * enter; scaleY = .95f + .05f * enter }.background(Night.copy(alpha = .86f)), Alignment.Center) {
+    var left by remember { mutableIntStateOf(TOTAL_S) } // the countdown runs on the phone from the moment the ready check appears
+    LaunchedEffect(m.canAnswer) { left = TOTAL_S; while (m.canAnswer && left > 0) { delay(1000); left-- } }
+    val glow = infinite(Tokens.Motion.LoopBreathe, 0.55f, 1f, Tokens.Motion.easeInOut, reverse = true)
+    val enter by animateFloatAsState(1f, if (reduced) snap() else tween(Mo.DurMed), label = "popup-in")
+    BoxWithConstraints(Modifier.fillMaxSize().background(Night).graphicsLayer { alpha = (if (m.running || !m.supported) 1f else .62f) * enter }, Alignment.Center) {
         val d = maxHeight * .76f
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.size(d), Alignment.Center) {
-                Disc(left)
+                Disc(if (m.canAnswer) left / TOTAL_S.toFloat() else 1f, if (active) glow else null)
                 Column(Modifier.align(Alignment.Center).padding(bottom = d * .1f), horizontalAlignment = Alignment.CenterHorizontally) {
                     Emblem(Modifier.size(d * .2f))
-                    Text(stringResource(R.string.lg_found_t).uppercase(), color = Cream, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 22.sp,
-                        letterSpacing = 2.sp, maxLines = 1, modifier = Modifier.padding(top = 6.dp))
-                    Text(stringResource(R.string.lg_ready_check), color = Color(0xFF9AA4B0), fontSize = 11.sp, letterSpacing = 1.sp, maxLines = 1)
+                    Text(stringResource(v.title).uppercase(), color = Cream, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 22.sp,
+                        letterSpacing = 2.sp, maxLines = 1, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
+                    if (m.phase == "Matchmaking" && m.queuedAt != null) Elapsed(m.queuedAt)
+                    else if (m.canAnswer) PopupSub(stringResource(R.string.lg_ready_check))
                 }
-                GoldButton(stringResource(R.string.lg_accept), a.accept, Modifier.align(Alignment.BottomCenter).offset(y = 20.dp).widthIn(min = 150.dp).height(40.dp))
+                when {
+                    m.canAnswer -> GoldButton(stringResource(R.string.lg_accept), a.accept, Modifier.align(Alignment.BottomCenter).offset(y = 20.dp).widthIn(min = 180.dp).height(40.dp))
+                    m.canFind -> GoldButton(stringResource(R.string.lg_find), a.find, Modifier.align(Alignment.BottomCenter).offset(y = 20.dp).widthIn(min = 180.dp).height(40.dp))
+                }
             }
-            Box(Modifier.padding(top = 30.dp), Alignment.Center) {
-                HoldButton(null, stringResource(R.string.lg_decline_desc), a.decline, Modifier.size(width = 96.dp, height = 28.dp), bg = Color(0xFF14202E), showFill = true)
-                Text(stringResource(R.string.lg_decline), Modifier.clearAndSetSemantics {}, color = Cream, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 11.sp, letterSpacing = 1.sp)
+            Box(Modifier.padding(top = 30.dp).heightIn(min = 28.dp), Alignment.Center) {
+                if (m.canAnswer) {
+                    HoldButton(null, stringResource(R.string.lg_decline_desc), a.decline, Modifier.size(width = 96.dp, height = 28.dp), bg = Color(0xFF14202E), showFill = true)
+                    Text(stringResource(R.string.lg_decline), Modifier.clearAndSetSemantics {}, color = Cream, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 11.sp, letterSpacing = 1.sp)
+                } else m.answerError?.let {
+                    Text(stringResource(when (it) { "not-pending" -> R.string.lg_err_late; "not-in-lobby" -> R.string.lg_err_lobby; "refused" -> R.string.lg_err_refused; else -> R.string.lg_err_fail }),
+                        color = Color(0xFFE59A7A), fontSize = 12.sp, textAlign = TextAlign.Center)
+                }
             }
         }
     }
 }
+
+@Composable
+private fun PopupSub(text: String) = Text(text, color = Color(0xFF9AA4B0), fontSize = 12.sp, letterSpacing = 1.sp, maxLines = 1)
 
 /** The popup's wide dark-teal button with a gold double border (Accept, Find match). Tap only. */
 @Composable
@@ -169,17 +145,18 @@ private fun GoldButton(text: String, onTap: () -> Unit, modifier: Modifier) {
 
 /** Gold outer ring, a gap, a thick cyan progress ring that empties (steps once a second: no animated geometry) with a glow at its leading end, and the dim landscape inside. */
 @Composable
-private fun Disc(left: Int) {
+private fun Disc(frac: Float, glow: State<Float>?) {
     Canvas(Modifier.fillMaxSize()) {
         val r = size.minDimension / 2; val c = center; val u = density
         drawCircle(Brush.linearGradient(listOf(Gold, GoldDk, Gold)), r - 1 * u, c, style = Stroke(2.5f * u))
         val w = 9f * u; val rr = r - 14f * u; val tl = Offset(c.x - rr, c.y - rr); val sz = Size(rr * 2, rr * 2)
         drawArc(Cyan.copy(alpha = .12f), 0f, 360f, false, tl, sz, style = Stroke(w))
-        val sweep = 360f * left / TOTAL_S
+        val sweep = 360f * frac
         drawArc(Cyan.copy(alpha = .22f), -90f, sweep, false, Offset(tl.x - 2 * u, tl.y - 2 * u), Size(sz.width + 4 * u, sz.height + 4 * u), style = Stroke(w + 4 * u))
         drawArc(Cyan, -90f, sweep, false, tl, sz, style = Stroke(w, cap = StrokeCap.Round))
         val ang = Math.toRadians((-90f + sweep).toDouble()); val tip = Offset(c.x + rr * Math.cos(ang).toFloat(), c.y + rr * Math.sin(ang).toFloat())
-        drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = .9f), Cyan.copy(alpha = .5f), Color.Transparent), tip, 16f * u), 16f * u, tip)
+        val g = glow?.value ?: 1f // ambient glow at the ring's end: opacity only
+        drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = .9f * g), Cyan.copy(alpha = .5f * g), Color.Transparent), tip, 16f * u), 16f * u, tip)
         // the dim landscape
         val ir = rr - w / 2 - 5 * u
         val disc = Path().apply { addOval(androidx.compose.ui.geometry.Rect(c.x - ir, c.y - ir, c.x + ir, c.y + ir)) }
@@ -220,7 +197,7 @@ private fun Elapsed(since: Long) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(since) { while (true) { now = System.currentTimeMillis(); delay(1000) } }
     val s = ((now - since) / 1000).coerceAtLeast(0)
-    Label("%d:%02d".format(s / 60, s % 60), size = 16.sp, color = Deck.dim)
+    PopupSub("%d:%02d".format(s / 60, s % 60))
 }
 
 private const val TOTAL_S = 10 // a League ready check lasts about 10 s
