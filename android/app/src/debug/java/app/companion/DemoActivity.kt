@@ -95,7 +95,7 @@ private fun hit(control: String) { android.util.Log.i("KonProbe", "hit $control"
 
 /** Stand-in PC icons for screenshots: a coloured rounded square with a letter, 64 px, with alpha corners like a real app icon. */
 private fun demoIcon(id: String): Bitmap? {
-    val (bg, letter) = when (id) { "discord" -> 0xFF5865F2.toInt() to "D"; "browser" -> 0xFFEA8A2B.toInt() to "B"; else -> return null }
+    val (bg, letter) = when (id) { "discord" -> 0xFF5865F2.toInt() to "D"; "browser" -> 0xFF0A0A0A.toInt() to "B"; else -> return null }
     val bmp = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
     val c = android.graphics.Canvas(bmp)
     c.drawRoundRect(2f, 2f, 62f, 62f, 16f, 16f, android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = bg })

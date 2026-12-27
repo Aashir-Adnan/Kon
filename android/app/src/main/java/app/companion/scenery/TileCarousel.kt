@@ -125,9 +125,8 @@ fun TileCarousel(
                         else if (centredItem(state) == i) onActivate(i)
                         else scope.launch { if (reduced) state.scrollToItem(i) else state.animateScrollToItem(i) }
                     })) {
-                    Box(Modifier.fillMaxSize().padding(horizontal = 6.dp).clip(RoundedCornerShape(Tokens.Radius.lg))
-                        .background(if (ghost) Color.White.copy(alpha = .06f) else Deck.panel.copy(alpha = .92f))
-                        .border(2.dp, if (ghost) Deck.bezel else Color.Transparent, RoundedCornerShape(Tokens.Radius.lg)).padding(8.dp), Alignment.Center) {
+                    // no plate behind the tile: the icon and its label sit on the scene; emphasis is the scale/fade above
+                    Box(Modifier.fillMaxSize().padding(horizontal = 6.dp).padding(8.dp), Alignment.Center) {
                         if (end != null) end.content(this) else content(i)
                     }
                 }
