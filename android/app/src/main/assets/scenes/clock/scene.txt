@@ -1,6 +1,8 @@
 # Clock: the study; the clock face is anchor focal.
 size 1800 900
 layer bg bg.webp 0.0000 0.0000 1.0000 1.0000
-layer glow glow.webp 0.2778 0.0222 0.7222 0.9200 add
-layer clock clock.webp 0.3728 0.2133 0.6272 0.7222
-anchor focal 0.3853 0.2383 0.6147 0.6973
+layer glow glow.webp 0.2778 0.0533 0.7222 0.9444 add
+layer clock clock.webp 0.3728 0.2456 0.6272 0.7544
+anchor date 0.6916 0.4447 0.7628 0.5869
+anchor day 0.2179 0.4682 0.3251 0.5318
+anchor focal 0.3853 0.2705 0.6147 0.7295

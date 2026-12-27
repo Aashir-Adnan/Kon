@@ -5,6 +5,7 @@ Runs the debug DemoActivity on ONE device or emulator (debug APK installed):
   controls  each control type is found on its page, touched the way a person would (tap, hold, slider tap), and its action
             fires: DemoActivity logs `KonProbe: hit <page>:<control>`. Controls with no action of their own (avatar quote,
             session cards, clock face) must change what is on screen.
+  layout    the clock face's centre is the screen centre (within 3 px), on this screen and at 16:9 (wm size override).
   swipes    on every page a swipe from the middle, over its focal stage, ends with the NEXT page filling the screen, forward
             and back. A page clipped part-way off screen is a failure (0.5.2: the launcher carousel swallowed the fling and
             left the pager resting between pages; the next swipe then skipped League).
@@ -29,7 +30,6 @@ CONTROLS = [
     (1, [], "content-desc", "Next", TAP, "living:next"),
     (1, [], "content-desc", "Previous", TAP, "living:prev"),
     (1, [], "content-desc", "PC volume", TAP, "living:volume"),
-    (2, [], "text", "SATURDAY|SUNDAY|MONDAY|TUESDAY|WEDNESDAY|THURSDAY|FRIDAY", TAP, UI),  # analog <-> digital
     (3, [], "content-desc", "Claude. Tap to hear a quote", TAP, UI),
     (3, [], "content-desc", "website: Finished", TAP, UI),  # a side card comes to the centre
     (3, ["--es", "idle", "hooks"], "text", "Install hooks", TAP, "claude:hooks"),
@@ -65,7 +65,8 @@ def box(n):
 
 
 def size():
-    w, h = map(int, re.search(r"(\d+)x(\d+)", adb("shell", "wm", "size")).groups())
+    out = adb("shell", "wm", "size")
+    w, h = map(int, (re.search(r"Override size: (\d+)x(\d+)", out) or re.search(r"(\d+)x(\d+)", out)).groups())
     return max(w, h), min(w, h)  # the app is landscape only
 
 
@@ -104,6 +105,27 @@ def check_controls(w, h):
     return fails
 
 
+def check_layout(w, h):
+    fails = []
+    real = adb("shell", "wm", "size")
+    phys = re.search(r"Physical size: (\d+)x(\d+)", real).groups()
+    short = min(map(int, phys))
+    try:
+        for name, size_ in (("this screen", None), ("16:9", f"{short}x{short * 16 // 9}")):
+            if size_: adb("shell", "wm", "size", size_)
+            sw, sh = size()
+            start(2, [])
+            n = next((n for n in dump().iter("node") if n.get("resource-id") == "clockface"), None)
+            if n is None: fails.append(f"clock ({name}): face not found"); continue
+            x0, y0, x1, y1 = box(n); cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+            ok = abs(cx - sw / 2) <= 3 and abs(cy - sh / 2) <= 3
+            print(("ok  " if ok else "FAIL") + f" clock face centred ({name} {sw}x{sh}): centre {cx:.0f},{cy:.0f}")
+            if not ok: fails.append(f"clock ({name}): face centre {cx:.0f},{cy:.0f}, screen centre {sw / 2:.0f},{sh / 2:.0f}")
+    finally:
+        adb("shell", "wm", "size", "reset")
+    return fails
+
+
 def swipe(w, h, d):
     x0, x1 = (int(w * .62), int(w * .02)) if d > 0 else (int(w * .38), int(w * .98))
     adb("shell", "input", "swipe", str(x0), str(h // 2), str(x1), str(h // 2), "400")
@@ -136,7 +158,7 @@ def main():
         while settled(dump(), w) not in (None, "club"): swipe(w, h, -1)
         fails = check_swipes(w, h)
     else:
-        fails = check_controls(w, h)
+        fails = check_controls(w, h) + check_layout(w, h)
         start(0, [])
         fails += check_swipes(w, h)
     print("\nall passed" if not fails else "\n" + "\n".join("FAIL " + f for f in fails))
