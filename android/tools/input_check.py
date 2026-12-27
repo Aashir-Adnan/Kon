@@ -6,7 +6,7 @@ Runs the debug DemoActivity on ONE device or emulator (debug APK installed):
             fires: DemoActivity logs `KonProbe: hit <page>:<control>`. Controls with no action of their own (avatar quote,
             session cards, clock face) must change what is on screen.
   settings  the real app paired to a PC that never answers stays on the connection checklist: its gear (Settings) opens the
-            garage and the back gesture returns to the checklist; the garage board's always-on Settings card is not a control.
+            garage and the back gesture returns to the checklist; the garage board has no Settings card (it could not be switched off: nothing to do).
   layout    the clock face's centre is the screen centre (within 3 px), on this screen and at 16:9 (wm size override).
   swipes    on every page a swipe from the middle, over its focal stage, ends with the NEXT page filling the screen, forward
             and back. A page clipped part-way off screen is a failure (0.5.2: the launcher carousel swallowed the fling and
@@ -198,10 +198,11 @@ def check_settings(w, h):
         if not ok: fails.append("garage from checklist: back did not return to the checklist")
     adb("shell", "pm", "clear", "app.companion")  # drop the dead pairing
     start(6, [])
-    card = [n for n in dump().iter("node") if n.get("content-desc", "").startswith("Settings")]
-    ok = bool(card) and all(n.get("clickable") == "false" and n.get("checkable") == "false" for n in card)
-    print(("ok  " if ok else "FAIL") + " garage board Settings card is not a control")
-    if not ok: fails.append(f"garage board Settings card: {[(n.get('clickable'), n.get('checkable')) for n in card] or 'not found'}")
+    r = dump()
+    card = [n for n in r.iter("node") if (n.get("content-desc") or n.get("text")) == "Settings"]
+    ok = not card and any(n.get("content-desc") == "League" for n in r.iter("node"))  # real toggles stay
+    print(("ok  " if ok else "FAIL") + " garage board has no Settings card (nothing to switch), page toggles remain")
+    if not ok: fails.append("garage board: dead Settings card shown" if card else "garage board: page toggles missing")
     return fails
 
 
