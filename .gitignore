@@ -4,3 +4,4 @@ target/
 build/
 .gradle/
 /design/scenery/out-pages/
+android/.kotlin/
