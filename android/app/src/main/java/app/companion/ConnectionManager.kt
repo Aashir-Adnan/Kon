@@ -69,7 +69,7 @@ class ConnectionManager(private val ctx: Context, private val store: PairingStor
     private fun noteError(transport: String, why: String) { _lastErrors.value = _lastErrors.value + (transport to why) }
     val claudeNotifier = ClaudeNotifier(ctx)
     val claude = ClaudeModule(onAlert = { claudeNotifier.show(it) })
-    val launch = LaunchModule()
+    val launch = LaunchModule(app.companion.launch.IconCache(java.io.File(ctx.cacheDir, "launch-icons")))
     private val alerts = MatchAlerts(ctx)
     val match = MatchModule(alerts::found, alerts::over)
     private val modules: Map<String, Module> = listOf<Module>(soundDeck, media, claude, launch, match).associateBy { it.name } // module registry

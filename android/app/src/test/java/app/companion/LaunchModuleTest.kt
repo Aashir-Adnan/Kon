@@ -88,4 +88,11 @@ class LaunchModuleTest {
         assertNull(m.state.value.result) // an edit result never looks like a run result
         m.clearOp(); assertNull(m.state.value.lastOp)
     }
+
+    @Test fun iconMessagesWithoutACacheOrWithBadDataAreIgnored() {
+        val m = ready(mutableListOf())
+        m.onMessage(JSONObject("""{"type":"icon","id":"discord","hash":"0123456789abcdef","png":"AAAA"}"""))
+        m.onMessage(JSONObject("""{"type":"icon","id":"discord","hash":"0123456789abcdef","png":"${"A".repeat(60_000)}"}"""))
+        assertTrue(m.state.value.icons.isEmpty())
+    }
 }

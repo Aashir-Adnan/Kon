@@ -34,6 +34,22 @@ impl Backend for Sys {
         #[cfg(not(any(windows, target_os = "linux")))]
         { vec![] }
     }
+    fn icon_path(&self, w: &Open) -> Option<String> {
+        match w {
+            Open::Exe { path, .. } => Some(path.clone()),
+            Open::App(a) if cfg!(windows) => Some(a.clone()), // a Start Menu .lnk: the shell resolves its target's icon
+            Open::Browser { browser, .. } if cfg!(windows) => Some(browser.exec.clone()),
+            #[cfg(windows)]
+            Open::Uri(u) => uri_handler_exe(u),
+            _ => None,
+        }
+    }
+    fn icon_pixels(&self, path: &str) -> Option<crate::icon::Raw> {
+        #[cfg(windows)]
+        { shell_icon(path) }
+        #[cfg(not(windows))]
+        { let _ = path; None }
+    }
     async fn running(&self, p: &str) -> bool {
         let p = p.to_string();
         tokio::task::spawn_blocking(move || is_running(&p)).await.unwrap_or(false)
@@ -123,6 +139,55 @@ pub fn parse_reg_browsers(out: &str) -> Vec<Browser> {
 fn slug(s: &str) -> String {
     let v: String = s.to_ascii_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
     v.trim_matches('-').chars().take(32).collect()
+}
+
+/// The exe registered for a URI scheme (`HKCR\\<scheme>\\DefaultIcon`, else its open command). Spotify forms (spotify:, open.spotify.com) use the
+/// `spotify` handler. Plain http(s) links have no app of their own here: None, so the tile keeps its generic glyph. Windows only.
+#[cfg(windows)]
+fn uri_handler_exe(u: &str) -> Option<String> {
+    let l = u.to_ascii_lowercase();
+    let scheme = if l.starts_with("spotify:") || l.contains("open.spotify.com") { "spotify" } else { l.split(':').next().filter(|s| *s != "http" && *s != "https")? };
+    if !scheme.chars().all(|c| c.is_ascii_alphanumeric()) { return None }
+    ["DefaultIcon", "shell\\open\\command"].iter().find_map(|sub| {
+        let o = Command::new("reg").args(["query", &format!("HKCR\\{scheme}\\{sub}"), "/ve"]).output().ok()?;
+        crate::icon::parse_reg_exe(&String::from_utf8_lossy(&o.stdout))
+    })
+}
+
+/// The shell's 48 px icon for a file as RGBA (alpha kept). shortcut: icons with no alpha channel (pre-XP style, mask only) come out opaque
+/// with a black fringe; upgrade by reading the mask bitmap if a real app shows it.
+#[cfg(windows)]
+fn shell_icon(path: &str) -> Option<crate::icon::Raw> {
+    use windows::{core::PCWSTR, Win32::{Graphics::Gdi::*, Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES, System::Com::*, UI::{Controls::*, Shell::*, WindowsAndMessaging::*}}};
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let wide: Vec<u16> = path.encode_utf16().chain(Some(0)).collect();
+        let mut fi = SHFILEINFOW::default();
+        if SHGetFileInfoW(PCWSTR(wide.as_ptr()), FILE_FLAGS_AND_ATTRIBUTES(0), Some(&mut fi), std::mem::size_of::<SHFILEINFOW>() as u32, SHGFI_SYSICONINDEX) == 0 { return None }
+        let list: IImageList = SHGetImageList(SHIL_EXTRALARGE as i32).ok()?;
+        let icon = list.GetIcon(fi.iIcon, ILD_TRANSPARENT.0).ok()?;
+        let mut ii = ICONINFO::default();
+        let out = (|| {
+            GetIconInfo(icon, &mut ii).ok()?;
+            let mut bm = BITMAP::default();
+            if GetObjectW(ii.hbmColor.into(), std::mem::size_of::<BITMAP>() as i32, Some(&mut bm as *mut _ as *mut _)) == 0 { return None }
+            let (w, h) = (bm.bmWidth as u32, bm.bmHeight as u32);
+            let mut bmi = BITMAPINFO::default();
+            bmi.bmiHeader = BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: w as i32, biHeight: -(h as i32), biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default() };
+            let mut px = vec![0u8; (w * h * 4) as usize];
+            let dc = CreateCompatibleDC(None);
+            let n = GetDIBits(dc, ii.hbmColor, 0, h, Some(px.as_mut_ptr() as *mut _), &mut bmi, DIB_RGB_COLORS);
+            let _ = DeleteDC(dc);
+            if n == 0 { return None }
+            for p in px.chunks_exact_mut(4) { p.swap(0, 2) } // BGRA -> RGBA
+            if px.chunks_exact(4).all(|p| p[3] == 0) { for p in px.chunks_exact_mut(4) { p[3] = 255 } }
+            Some(crate::icon::Raw { w, h, rgba: px })
+        })();
+        if !ii.hbmColor.is_invalid() { let _ = DeleteObject(ii.hbmColor.into()); }
+        if !ii.hbmMask.is_invalid() { let _ = DeleteObject(ii.hbmMask.into()); }
+        let _ = DestroyIcon(icon);
+        out
+    }
 }
 
 #[cfg(windows)]

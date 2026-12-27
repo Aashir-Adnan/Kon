@@ -65,13 +65,14 @@ class DemoActivity : ComponentActivity() {
         setContent {
             var off by remember { mutableStateOf(setOf<String>()) }
             val g = GarageState("Aashir-PC", "Bluetooth", BuildConfig.VERSION_NAME, disabled = off)
-            val launch = app.companion.launch.LaunchState(launchers = if ("launch" in idle) emptyList() else listOf(app.companion.launch.LaunchItem("discord", "Discord", "discord"), app.companion.launch.LaunchItem("browser", "Browser", "browser"), app.companion.launch.LaunchItem("spotify", "Spotify", "spotify")))
+            val launch = app.companion.launch.LaunchState(launchers = if ("launch" in idle) emptyList() else listOf(app.companion.launch.LaunchItem("discord", "Discord", "discord"), app.companion.launch.LaunchItem("browser", "Browser", "browser"), app.companion.launch.LaunchItem("spotify", "Spotify", "spotify")),
+                icons = if ("noicons" in idle) emptyMap() else mapOf("discord" to "0123456789abcdef", "browser" to "0123456789abcdef")) // --es idle noicons: generic glyphs; spotify has no icon to show the fallback beside real ones
             val host = PageHost(deck, DeckActions(press = { _, _ -> hit("club:pad") }, board = { hit("club:board") }), media,
                 MediaActions(toggle = { hit("living:toggle") }, next = { hit("living:next") }, prev = { hit("living:prev") }, volume = { hit("living:volume") }),
                 g, GarageActions(forget = { hit("garage:forget") }, pair = { hit("garage:pair") }, guide = { hit("garage:guide") }, check = { hit("garage:check") },
                     setPage = { id, on -> hit("garage:page"); off = if (on) off - id else off + id }, credits = { hit("garage:credits") }),
                 claude = claude, claudeActions = ClaudeActions(installHooks = { hit("claude:hooks") }),
-                launch = launch, launchActions = LaunchActions(run = { hit("launch:run") }, offers = { hit("launch:add") }, remove = { hit("launch:remove") }),
+                launch = launch, launchActions = LaunchActions(icon = { id -> demoIcon(id) }, run = { hit("launch:run") }, offers = { hit("launch:add") }, remove = { hit("launch:remove") }),
                 match = matchDemo, matchActions = MatchActions(accept = { hit("league:accept") }, decline = { hit("league:decline") }))
             val tagged = HomePages // HomeScreen tags each page with its id
             CompanionTheme { Surface(Modifier.semantics { testTagsAsResourceId = true }, color = Deck.bg) { Box(Modifier.fillMaxSize()) {
@@ -83,3 +84,13 @@ class DemoActivity : ComponentActivity() {
 }
 
 private fun hit(control: String) { android.util.Log.i("KonProbe", "hit $control") } // <page>:<control>, read by android/tools/input_check.py
+
+/** Stand-in PC icons for screenshots: a coloured rounded square with a letter, 64 px, with alpha corners like a real app icon. */
+private fun demoIcon(id: String): Bitmap? {
+    val (bg, letter) = when (id) { "discord" -> 0xFF5865F2.toInt() to "D"; "browser" -> 0xFFEA8A2B.toInt() to "B"; else -> return null }
+    val bmp = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+    val c = android.graphics.Canvas(bmp)
+    c.drawRoundRect(2f, 2f, 62f, 62f, 16f, 16f, android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = bg })
+    c.drawText(letter, 32f, 45f, android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE; textSize = 36f; textAlign = android.graphics.Paint.Align.CENTER; isFakeBoldText = true })
+    return bmp
+}

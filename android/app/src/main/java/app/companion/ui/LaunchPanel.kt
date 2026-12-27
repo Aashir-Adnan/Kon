@@ -1,6 +1,12 @@
 package app.companion.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -38,6 +44,8 @@ import androidx.compose.ui.text.input.KeyboardType
 class LaunchActions(
     val run: (String) -> Unit = {}, val dismiss: () -> Unit = {}, val offers: () -> Unit = {}, val add: (String) -> Unit = {},
     val addLink: (String) -> Unit = {}, val remove: (String) -> Unit = {}, val move: (String, Int) -> Unit = { _, _ -> }, val clearOp: () -> Unit = {},
+    /** The PC's real icon for a launcher id (decoded, size-capped), or null: the tile then keeps its generic glyph. */
+    val icon: suspend (String) -> android.graphics.Bitmap? = { null },
 )
 
 /** Icon key from the PC catalog -> drawable. Unknown keys draw as a generic app. Only ever a lookup: nothing is executed from it. */
@@ -83,7 +91,7 @@ fun LaunchPage(st: LaunchState, a: LaunchActions, active: Boolean, connected: Bo
                         val s = st.progress[l.id]
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                             if (s == ItemState.Launching) Spinner(Modifier.size(28.dp))
-                            else Ic(launchIcon(l.icon), tint = when (s) { ItemState.Failed -> Deck.danger; ItemState.Launched, ItemState.AlreadyRunning -> Deck.ok; else -> Deck.text }, size = 32.dp)
+                            else TileIcon(l.id, st.icons[l.id], a.icon) { Ic(launchIcon(l.icon), tint = when (s) { ItemState.Failed -> Deck.danger; ItemState.Launched, ItemState.AlreadyRunning -> Deck.ok; else -> Deck.text }, size = 32.dp) }
                             Label(l.name, Modifier.padding(horizontal = 4.dp), size = 13.sp, maxLines = 2)
                             val line = launchStatus(s)?.let { if (s == ItemState.Failed) st.errors[l.id] ?: stringResource(it) else stringResource(it) }
                             if (line != null) Label(line, Modifier.padding(horizontal = 4.dp), size = 11.sp, color = if (s == ItemState.Failed) Deck.danger else Deck.dim, weight = FontWeight.Normal)
@@ -102,6 +110,21 @@ fun LaunchPage(st: LaunchState, a: LaunchActions, active: Boolean, connected: Bo
         }
         if (note != null && !adding) Plaque(Modifier.align(Alignment.BottomCenter).padding(bottom = Tokens.Space.lg).riseIn().pressable(onTap = a.clearOp)) { Label(note, size = 12.sp, maxLines = 2) }
         if (adding) AddGateway(st, a) { adding = false; a.clearOp() }
+    }
+}
+
+/**
+ * A tile's picture: the generic glyph, with the PC's real icon fading in over it once loaded. One fixed-size box either way, so
+ * nothing shifts while it loads. Reduced motion: it just appears. [hash] only keys the reload when the PC sends a new picture.
+ */
+@Composable
+fun TileIcon(id: String, hash: String?, load: suspend (String) -> android.graphics.Bitmap?, size: androidx.compose.ui.unit.Dp = 44.dp, glyph: @Composable () -> Unit) {
+    val bmp by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, id, hash) { value = load(id)?.asImageBitmap() }
+    val reduced = rememberReducedMotion()
+    val shown by animateFloatAsState(if (bmp != null) 1f else 0f, if (reduced) snap() else tween(Tokens.Motion.DurMed, easing = Tokens.Motion.easeOut), label = "tile-icon")
+    Box(Modifier.size(size), Alignment.Center) {
+        Box(Modifier.graphicsLayer { alpha = 1f - shown }) { glyph() }
+        bmp?.let { Image(it, null, Modifier.fillMaxSize().graphicsLayer { alpha = shown }) }
     }
 }
 
