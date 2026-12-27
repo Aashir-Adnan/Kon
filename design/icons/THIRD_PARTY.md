@@ -2,6 +2,7 @@
 
 | File | Source | Licence | Changes |
 |---|---|---|---|
+| `edit.svg` | Feather icons, "edit-2" — https://github.com/feathericons/feather | MIT, Copyright (c) 2013-2023 Cole Bemis | none to the geometry; attributes normalised to the set |
 | `settings.svg` | Feather icons, "settings" — https://github.com/feathericons/feather | MIT, Copyright (c) 2013-2023 Cole Bemis | none to the geometry; attributes normalised to the set (24 grid, 2px stroke, round caps, currentColor) |
 
 All other icons in this folder are drawn in-house for Kön.

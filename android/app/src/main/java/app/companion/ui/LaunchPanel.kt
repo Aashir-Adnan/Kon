@@ -60,25 +60,25 @@ fun launchIcon(key: String): Int = when (key) {
 
 /**
  * The launch page: app tiles in the arcade niche. Tap the centred tile to launch it, tap a neighbour to bring it to the
- * centre, the ghost tile at the end adds one. Hold the round trash button to remove. Taps send an id from the PC's catalog, nothing else.
+ * centre. One Edit tile at the end: in edit mode every tile shows a hold-to-remove button and an Add tile appears; Done (the
+ * same end slot) leaves it. Taps send an id from the PC's catalog, nothing else.
  */
 @Composable
 fun LaunchPage(st: LaunchState, a: LaunchActions, active: Boolean, connected: Boolean = true) {
     val list = rememberLazyListState()
-    var sel by remember { mutableIntStateOf(0) }
     var adding by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(false) }
+    LaunchedEffect(active, connected) { if (!active || !connected) editing = false } // leaving the page or the PC ends edit mode
     val busy = st.running != null || !connected
-    val cur = st.launchers.getOrNull(sel)
     Box(Modifier.fillMaxSize()) {
         val t = rememberSceneClock(active)
         SceneView(rememberScene("launcher"), fx = { l, s -> livingFx(l, s, t.value, Deck.accent, .8f) }) { sc ->
             with(sc) {
                 Box(Modifier.anchor("focal", minH = 200.dp)) {
-                    if (connected && st.launchers.isEmpty()) IdleScreen(R.drawable.ic_gateway, stringResource(R.string.idle_launch_t), stringResource(R.string.idle_launch_s), active, action = stringResource(R.string.idle_launch_btn), onAction = { a.offers(); adding = true })
-                    else TileCarousel(st.launchers.size, Modifier.fillMaxSize(), list, onSelect = { sel = it },
-                        onActivate = { if (!busy) a.run(st.launchers[it].id) }, desc = { st.launchers[it].name }, key = { st.launchers[it].id },
-                        onAdd = if (connected) ({ a.offers(); adding = true }) else null,
-                        addContent = { Ic(R.drawable.ic_plus, tint = Deck.text, size = 32.dp) }) { i ->
+                    if (connected && st.launchers.isEmpty() && !editing) IdleScreen(R.drawable.ic_gateway, stringResource(R.string.idle_launch_t), stringResource(R.string.idle_launch_s), active, action = stringResource(R.string.idle_launch_btn), onAction = { editing = true })
+                    else TileCarousel(st.launchers.size, Modifier.fillMaxSize(), list,
+                        onActivate = { if (!busy && !editing) a.run(st.launchers[it].id) }, desc = { st.launchers[it].name }, key = { st.launchers[it].id },
+                        extras = endTiles(launchEnd(editing, connected), { a.offers(); adding = true }, { editing = !editing })) { i ->
                         val l = st.launchers[i]
                         val s = st.progress[l.id]
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
@@ -88,8 +88,8 @@ fun LaunchPage(st: LaunchState, a: LaunchActions, active: Boolean, connected: Bo
                             val line = launchStatus(s)?.let { if (s == ItemState.Failed) st.errors[l.id] ?: stringResource(it) else stringResource(it) }
                             if (line != null) Label(line, Modifier.padding(horizontal = 4.dp), size = 11.sp, color = if (s == ItemState.Failed) Deck.danger else Deck.dim, weight = FontWeight.Normal)
                         }
+                        if (editing) Box(Modifier.align(Alignment.TopEnd).riseIn()) { Seal(stringResource(R.string.launch_remove, l.name)) { a.remove(l.id) } }
                     }
-                    if (cur != null) Box(Modifier.align(Alignment.BottomCenter)) { Seal(stringResource(R.string.launch_remove, cur.name)) { a.remove(cur.id) } }
                 }
             }
         }
@@ -105,9 +105,28 @@ fun LaunchPage(st: LaunchState, a: LaunchActions, active: Boolean, connected: Bo
     }
 }
 
+/** The end tiles for a state: Edit outside edit mode, Add then Done in it; none while the PC is away. Pure, so it is unit-tested. */
+enum class LaunchEnd { Edit, Add, Done }
+fun launchEnd(editing: Boolean, connected: Boolean): List<LaunchEnd> = when {
+    !connected -> emptyList()
+    editing -> listOf(LaunchEnd.Add, LaunchEnd.Done)
+    else -> listOf(LaunchEnd.Edit)
+}
+
+@Composable
+private fun endTiles(kinds: List<LaunchEnd>, add: () -> Unit, toggle: () -> Unit): List<EndTile> = kinds.map { k ->
+    val (icon, label) = when (k) { LaunchEnd.Edit -> R.drawable.ic_edit to R.string.launch_edit; LaunchEnd.Add -> R.drawable.ic_plus to R.string.launch_add; LaunchEnd.Done -> R.drawable.ic_check to R.string.launch_done }
+    val text = stringResource(label)
+    EndTile(k.name, text, if (k == LaunchEnd.Add) add else toggle) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            Ic(icon, tint = Deck.text, size = 28.dp); Label(text, size = 13.sp)
+        }
+    }
+}
+
 /** Round hold-to-confirm remove button (the shared HoldButton). */
 @Composable
-private fun Seal(desc: String, onConfirm: () -> Unit) = HoldButton(R.drawable.ic_trash, desc, onConfirm, iconSize = 22.dp)
+private fun Seal(desc: String, onConfirm: () -> Unit) = HoldButton(R.drawable.ic_trash, desc, onConfirm, Modifier.size(40.dp), iconSize = 18.dp)
 
 /** Offer list from the PC plus a link field in a dialog card. Tapping an offer sends its id; the field sends a link the PC validates. */
 @Composable
