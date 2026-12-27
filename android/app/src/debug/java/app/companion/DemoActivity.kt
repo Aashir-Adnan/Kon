@@ -59,8 +59,8 @@ class DemoActivity : ComponentActivity() {
             ClaudeSession("3", "website", ClaudeKind.Finished, null, now - 300_000)).let { if (intent.getBooleanExtra("noclaude", false) || "hooks" in idle || "claude" in idle) emptyList() else it }, hooks = if ("hooks" in idle) "not-installed" else "installed")
         val matchDemo = when (intent.getStringExtra("match")) { // --es match closed|queue|found|accepted|game
             "closed" -> MatchState(); "queue" -> MatchState(running = true, phase = "Matchmaking"); "game" -> MatchState(running = true, phase = "InProgress")
-            "accepted" -> MatchState(running = true, phase = "ReadyCheck", timer = 6, response = "Accepted")
-            else -> MatchState(running = true, phase = "ReadyCheck", timer = 8, response = "None")
+            "accepted" -> MatchState(running = true, phase = "ReadyCheck", timer = 6, response = "Accepted", readyState = "InProgress")
+            else -> MatchState(running = true, phase = "ReadyCheck", timer = 8, response = "None", readyState = "InProgress")
         }
         setContent {
             var off by remember { mutableStateOf(setOf<String>()) }

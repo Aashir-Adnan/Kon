@@ -4,7 +4,25 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import kotlinx.coroutines.delay
+import app.companion.ui.theme.Tokens.Motion as Mo
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.CircleShape
@@ -35,23 +53,23 @@ class MatchActions(val accept: () -> Unit = {}, val decline: () -> Unit = {}) {
 enum class Tone { Dim, Calm, Queue, Alert, Ok }
 
 /** What the centre of the page says for a match state (string resources). Pure, so it is unit-tested. */
-data class LeagueView(@StringRes val title: Int, @StringRes val sub: Int, val tone: Tone)
+data class LeagueView(@StringRes val title: Int, val tone: Tone)
 
 fun leagueView(m: MatchState): LeagueView = when {
-    !m.supported -> LeagueView(R.string.lg_update_t, R.string.lg_update_s, Tone.Dim)
-    !m.running -> LeagueView(R.string.lg_closed_t, R.string.lg_closed_s, Tone.Dim)
+    !m.supported -> LeagueView(R.string.lg_update_t, Tone.Dim)
+    !m.running -> LeagueView(R.string.lg_closed_t, Tone.Dim)
     m.matchFound -> when (m.response) {
-        "Accepted" -> LeagueView(R.string.lg_accepted_t, R.string.lg_accepted_s, Tone.Ok)
-        "Declined" -> LeagueView(R.string.lg_declined_t, R.string.lg_declined_s, Tone.Dim)
-        else -> LeagueView(R.string.lg_found_t, R.string.lg_found_s, Tone.Alert)
+        "Accepted" -> LeagueView(R.string.lg_accepted_t, Tone.Ok)
+        "Declined" -> LeagueView(R.string.lg_declined_t, Tone.Dim)
+        else -> LeagueView(R.string.lg_found_t, Tone.Alert)
     }
     else -> when (m.phase) {
-        "Lobby" -> LeagueView(R.string.lg_lobby_t, R.string.lg_lobby_s, Tone.Calm)
-        "Matchmaking" -> LeagueView(R.string.lg_queue_t, R.string.lg_queue_s, Tone.Queue)
-        "ChampSelect" -> LeagueView(R.string.lg_champ_t, R.string.lg_champ_s, Tone.Calm)
-        "GameStart", "InProgress", "Reconnect" -> LeagueView(R.string.lg_game_t, R.string.lg_game_s, Tone.Ok)
-        "WaitingForStats", "PreEndOfGame", "EndOfGame" -> LeagueView(R.string.lg_over_t, R.string.lg_over_s, Tone.Dim)
-        else -> LeagueView(R.string.lg_idle_t, R.string.lg_idle_s, Tone.Calm)
+        "Lobby" -> LeagueView(R.string.lg_lobby_t, Tone.Calm)
+        "Matchmaking" -> LeagueView(R.string.lg_queue_t, Tone.Queue)
+        "ChampSelect" -> LeagueView(R.string.lg_champ_t, Tone.Calm)
+        "GameStart", "InProgress", "Reconnect" -> LeagueView(R.string.lg_game_t, Tone.Ok)
+        "WaitingForStats", "PreEndOfGame", "EndOfGame" -> LeagueView(R.string.lg_over_t, Tone.Dim)
+        else -> LeagueView(R.string.lg_idle_t, Tone.Calm)
     }
 }
 
@@ -73,36 +91,59 @@ fun LeaguePage(m: MatchState, a: MatchActions, active: Boolean) {
         else if (l.name == "beams" || l.name == "glow") { filter = ColorFilter.tint(beam, BlendMode.Modulate); alpha = on * (1f - .3f * wave(t.value, Tokens.Motion.LoopBreathe)) }
     }) { sc ->
         with(sc) { Box(Modifier.anchor("focal"), Alignment.Center) {
-            if (m.supported && !m.running) IdleScreen(R.drawable.ic_desktop, stringResource(R.string.lg_closed_t), stringResource(R.string.lg_closed_s), active) else Centre(m, v, a)
+            if (m.supported && !m.running) IdleScreen(R.drawable.ic_desktop, stringResource(R.string.lg_closed_t), "", active) else Centre(m, v, a)
         } }
     }
 }
 
 @Composable
 private fun Centre(m: MatchState, v: LeagueView, a: MatchActions) {
-    val reduced = rememberReducedMotion()
+    if (m.canAnswer) { ReadyCheck(a); return }
     Column(Modifier.fillMaxSize().padding(4.dp), Arrangement.spacedBy(6.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
-        Plaque {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Label(stringResource(v.title), size = 16.sp, color = if (v.tone == Tone.Dim) Deck.text else tint(v.tone))
-                Body(stringResource(v.sub), color = Deck.dim, size = 12.sp, maxLines = 2)
-            }
-        }
-        if (m.canAnswer) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Btn(stringResource(R.string.lg_accept), a.accept, Modifier.widthIn(min = 132.dp).heightIn(min = 52.dp), primary = true, icon = R.drawable.ic_check, size = 18.sp)
-                HoldButton(R.drawable.ic_close, stringResource(R.string.lg_decline_desc), a.decline)
-            }
-            val left = (m.timer ?: 0).coerceIn(0, TOTAL_S)
-            val frac by animateFloatAsState(left / TOTAL_S.toFloat(), if (reduced) snap() else tween(1000, easing = LinearEasing), label = "ready-left")
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Label(stringResource(R.string.lg_seconds, left), size = 13.sp, color = Deck.warn)
-                Box(Modifier.width(110.dp).height(5.dp).clip(CircleShape).background(Deck.bezel)) {
-                    Box(Modifier.fillMaxSize().graphicsLayer { scaleX = frac; transformOrigin = TransformOrigin(0f, .5f) }.background(Deck.warn))
-                }
-            }
-        }
+        Plaque { Label(stringResource(v.title), size = 16.sp, color = if (v.tone == Tone.Dim) Deck.text else tint(v.tone)) }
         m.answerError?.let { Body(stringResource(if (it == "not-pending") R.string.lg_err_late else R.string.lg_err_fail), color = Deck.danger, size = 13.sp) }
+    }
+}
+
+// Own drawing in the spirit of a queue pop-up: deep navy panel, gold rules, big gold-edged Accept, ring countdown. No Riot art or fonts.
+private val Navy = Color(0xFF0B1424)
+private val NavyHi = Color(0xFF16233A)
+private val Gold = Color(0xFFD4AF5A)
+private val GoldDk = Color(0xFF8F7232)
+
+/** The ready check: heading, ring countdown, Accept, small hold-to-decline. The countdown runs on the phone from the moment the check appears. */
+@Composable
+private fun ReadyCheck(a: MatchActions) {
+    val reduced = rememberReducedMotion()
+    var left by remember { mutableIntStateOf(TOTAL_S) }
+    LaunchedEffect(Unit) { while (left > 0) { delay(1000); left-- } }
+    val enter by animateFloatAsState(1f, if (reduced) snap() else tween(Mo.DurMed), label = "ready-in")
+    Column(Modifier.graphicsLayer { alpha = enter; scaleX = .94f + .06f * enter; scaleY = .94f + .06f * enter }
+        .clip(RoundedCornerShape(4.dp)).background(Navy).border(2.dp, Gold, RoundedCornerShape(4.dp)).padding(3.dp)
+        .border(1.dp, GoldDk, RoundedCornerShape(2.dp)).padding(horizontal = 14.dp, vertical = 8.dp),
+        Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
+        Text(stringResource(R.string.lg_found_t).uppercase(), color = Gold, fontWeight = FontWeight.Bold, fontSize = 17.sp, letterSpacing = 2.sp, maxLines = 1)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Ring(left)
+            Box(Modifier.widthIn(min = 120.dp).height(46.dp).semantics(mergeDescendants = true) { role = Role.Button }.pressable(onTap = a.accept)
+                .background(NavyHi, RoundedCornerShape(3.dp)).border(2.dp, Gold, RoundedCornerShape(3.dp)), Alignment.Center) {
+                Text(stringResource(R.string.lg_accept), color = Gold, fontWeight = FontWeight.Bold, fontSize = 18.sp, letterSpacing = 2.sp)
+            }
+            HoldButton(R.drawable.ic_close, stringResource(R.string.lg_decline_desc), a.decline, Modifier.size(40.dp), bg = NavyHi)
+        }
+    }
+}
+
+/** Seconds left as a gold ring. It steps once a second (no animated geometry); the number is cut in the middle. */
+@Composable
+private fun Ring(left: Int) {
+    Box(Modifier.size(46.dp), Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val w = 4.dp.toPx(); val inset = w / 2
+            drawArc(GoldDk.copy(alpha = .35f), 0f, 360f, false, Offset(inset, inset), Size(size.width - w, size.height - w), style = Stroke(w))
+            drawArc(Gold, -90f, 360f * left / TOTAL_S, false, Offset(inset, inset), Size(size.width - w, size.height - w), style = Stroke(w, cap = StrokeCap.Butt))
+        }
+        Text(left.toString(), color = Gold, fontWeight = FontWeight.Bold, fontSize = 16.sp)
     }
 }
 

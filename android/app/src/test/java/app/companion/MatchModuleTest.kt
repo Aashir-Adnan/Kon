@@ -23,6 +23,21 @@ class MatchModuleTest {
         m.onMessage(st(true, "ChampSelect")); assertEquals(1, over); assertNull(m.state.value.timer)
     }
 
+    /** Regression (0.5.8: no Accept during a match found): the desktop's JSON at the very start of a ready check, timer 0.0 (it counts up). */
+    @Test fun acceptIsLiveForARealReadyCheckStartingAtTimerZero() {
+        val sent = mutableListOf<JSONObject>()
+        val m = MatchModule()
+        m.onReady(Ready(listOf("match"), null, "t", 1, JSONObject().put("match", JSONObject().put("status", "connected")))) { sent += it }
+        m.onMessage(JSONObject("""{"type":"state","running":true,"phase":"ReadyCheck","ready":{"state":"InProgress","timer":0.0,"response":"None"}}"""))
+        assertTrue(m.state.value.canAnswer)
+        m.onMessage(JSONObject("""{"type":"state","running":true,"phase":"ReadyCheck","ready":{"state":"InProgress","timer":3.0,"response":"None"}}"""))
+        assertTrue(m.state.value.canAnswer)
+        m.accept(); assertEquals(listOf("match.accept"), sent.map { it.getString("command") })
+        // phase arrived but the ready check not yet: not answerable, nothing is faked
+        m.onMessage(JSONObject("""{"type":"state","running":true,"phase":"ReadyCheck","ready":null}"""))
+        assertFalse(m.state.value.canAnswer)
+    }
+
     @Test fun leagueClosedAndLinkLossAreStatesNotErrors() {
         var over = 0
         val m = MatchModule({}, { over++ })
@@ -55,8 +70,8 @@ class MatchModuleTest {
         assertEquals(1, sent.size)
         m.onMessage(JSONObject("""{"type":"result","command":"match.accept","ok":false,"code":"not-pending"}"""))
         assertEquals("not-pending", m.state.value.answerError)
-        m.onMessage(st(true, "ReadyCheck", """{"state":"InProgress","timer":0.0,"response":"None"}"""))
-        m.decline(); assertEquals(1, sent.size)       // timer ran out
+        m.onMessage(st(true, "ReadyCheck", """{"state":"Invalid","timer":9.0,"response":"None"}"""))
+        m.decline(); assertEquals(1, sent.size)       // the client says the check is over
     }
 }
 

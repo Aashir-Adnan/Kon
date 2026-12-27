@@ -22,10 +22,12 @@ data class MatchState(
     val response: String? = null,
     /** Last answer to Accept/Decline from the PC: null | "not-pending" | "not-running" | "failed" (ok = null). */
     val answerError: String? = null,
+    /** The client's ready-check state: InProgress while it can still be answered (ReadyCheck only). */
+    val readyState: String? = null,
 ) {
     val matchFound get() = running && phase == "ReadyCheck"
-    /** The buttons are live: ready check running and not yet answered on either side. */
-    val canAnswer get() = matchFound && response == "None" && (timer ?: 1) > 0
+    /** The buttons are live: ready check in progress and not yet answered on either side. The LCU `timer` is not used: it can read 0 at the start (it counts up), which hid Accept. */
+    val canAnswer get() = matchFound && readyState == "InProgress" && response == "None"
 }
 
 class MatchModule(private val onFound: () -> Unit = {}, private val onFoundOver: () -> Unit = {}) : Module {
@@ -50,7 +52,7 @@ class MatchModule(private val onFound: () -> Unit = {}, private val onFoundOver:
         if (msg.optString("type") != "state") return
         val r = msg.optJSONObject("ready")
         apply(MatchState(true, msg.optBoolean("running"), msg.optString("phase", "None").ifEmpty { "None" },
-            r?.let { Math.ceil(it.optDouble("timer", 0.0)).toInt() }, r?.optString("response")))
+            r?.let { Math.ceil(it.optDouble("timer", 0.0)).toInt() }, r?.optString("response"), readyState = r?.optString("state")))
     }
 
     /** Accept the ready check. Only ever called from the user's tap on the button; does nothing unless a ready check is pending. */

@@ -26,7 +26,7 @@ fun IdleScreen(icon: Int, title: String, hint: String, active: Boolean, modifier
         Plaque {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Label(title, size = 16.sp, maxLines = 2)
-                Body(hint, color = Deck.dim, size = 12.sp, maxLines = 2)
+                if (hint.isNotEmpty()) Body(hint, color = Deck.dim, size = 12.sp, maxLines = 2)
             }
         }
         if (action != null) Btn(action, onAction, primary = true, size = 13.sp)
