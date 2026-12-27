@@ -70,7 +70,7 @@ class CommandPathTest {
         tr.sent("m1", "media.next"); t = 4000; tr.sweep(); assertEquals(2, fails.size)
         t = 5500; tr.sweep(); assertEquals(CmdFail("media", "media.next", CmdFail.Why.NoAnswer), fails.last())
         tr.sweep(); assertEquals(3, fails.size) // reported once
-        assertEquals(app.companion.R.string.cmd_no_answer, failText(fails.last(), "connected"))
+        assertEquals("never left the phone", app.companion.R.string.cmd_not_sent, failText(fails.last(), "connected"))
     }
 
     /** A v0.5.3 desktop never answers media commands: no false "PC did not answer" for it. */
@@ -117,5 +117,30 @@ class CommandPathTest {
         sd.onMessage(JSONObject().put("type", "result").put("id", images()[0].getString("id")).put("ok", true).put("data", JSONObject().put("image", JSONObject.NULL)))
         assertEquals(3, images().size)
         assertEquals((1..3).map { "s$it" }, images().map { it.getJSONObject("args").getString("soundId") })
+    }
+
+    /** The notice and the diagnostics list say how far a command got: not sent, sent but not acked, acked but no result. */
+    @Test fun unansweredCommandsSayWhichStepFailed() {
+        val fails = mutableListOf<CmdFail>(); var t = 0L
+        val log = app.companion.proto.CmdLog()
+        val tr = Tracker("media", { fails += it }, now = { t }).also { it.log = log }
+        tr.sent("a", "media.next"); tr.sent("b", "media.prev"); tr.sent("c", "media.toggle")
+        tr.step("b", app.companion.proto.Outbox.Step.Sent)
+        tr.step("c", app.companion.proto.Outbox.Step.Sent); tr.step("c", app.companion.proto.Outbox.Step.Acked)
+        t = 6000; tr.sweep()
+        assertEquals(app.companion.R.string.cmd_not_sent, failText(fails.single(), "connected")) // one notice per sweep: the oldest
+        assertEquals(listOf("no answer (acked)", "no answer (sent)", "no answer (not sent)"), log.list.value.map { it.step })
+        assertEquals(app.companion.R.string.cmd_not_acked, failText(CmdFail("media", "x", CmdFail.Why.NoAnswer, step = app.companion.proto.Outbox.Step.Sent), "connected"))
+        assertEquals(app.companion.R.string.cmd_no_answer, failText(CmdFail("media", "x", CmdFail.Why.NoAnswer, step = app.companion.proto.Outbox.Step.Acked), "connected"))
+        assertEquals(app.companion.R.string.cmd_link_lost, failText(CmdFail("media", "x", CmdFail.Why.NoLink, step = app.companion.proto.Outbox.Step.Sent), "connected"))
+    }
+
+    @Test fun diagnosticsTextNamesTheLinkAndEveryCommandStep() {
+        val ready = Ready(listOf("media"), null, "0.5.6", 2, JSONObject(), ack = true, encrypted = true)
+        val l = app.companion.ui.diagLines(app.companion.LinkState.Connected("wifi", ready), false, 120, 80, mapOf("bluetooth" to "connect timed out"),
+            listOf(app.companion.proto.CmdEntry("m1", "media", "media.next", 1000, "ok", 1042)))
+        assertEquals("Link: wifi (up, ping answered) · encrypted · PC 0.5.6", l[0])
+        assertTrue(l.contains("Bytes: sent 80, received 120")); assertTrue(l.contains("Last bluetooth problem: connect timed out"))
+        assertTrue(l.contains("  media.next: ok in 42 ms"))
     }
 }

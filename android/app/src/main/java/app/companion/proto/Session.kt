@@ -24,6 +24,9 @@ class Session(private val conn: Connection, private val modules: Map<String, Mod
     @Volatile private var seal: Sealer? = null
     private var open: Opener? = null
     @Volatile var ready: Ready? = null; private set
+    /** When the last frame arrived (ms): the keepalive closes a link that went quiet (half-open TCP after a network change). */
+    @Volatile var lastRx = System.currentTimeMillis(); private set
+    private val early = ArrayList<JSONObject>() // frames read by [probe] before the modules had the link
 
     fun send(module: String, payload: JSONObject) {
         payload.put("v", if (seal != null) 2 else 1).put("module", module)
@@ -39,6 +42,30 @@ class Session(private val conn: Connection, private val modules: Map<String, Mod
         return h.ready
     }
 
+    /**
+     * After [handshake]: prove frames go both ways before the link counts as up: a `core` ping must get its pong
+     * within [ms]. A link that authenticated but carries nothing (wrong host, a firewall that drops after the
+     * handshake, half-open socket) fails here, so the caller tries the next transport instead of showing a home
+     * whose every tap goes unanswered. Skipped for PCs without acks (v0.4.x; unknown if they answer pings).
+     */
+    fun probe(ms: Long) {
+        if (!checkNotNull(ready) { "handshake first" }.ack) return
+        val kill = Watchdog.after(ms) { conn.close() }
+        try {
+            send("core", JSONObject().put("type", "ping"))
+            while (true) {
+                val m = Framing.read(conn.input, open)
+                lastRx = System.currentTimeMillis()
+                if (m.optString("module") == "core" && m.optString("type") == "pong") break
+                early += m
+            }
+        } catch (e: Exception) { conn.close(); throw ProbeFailed("no answer to a ping in $ms ms (${e.javaClass.simpleName})") }
+        finally { kill.cancel(false) }
+    }
+
+    /** Send a ping (keepalive); the reply only refreshes [lastRx]. */
+    fun ping() = runCatching { send("core", JSONObject().put("type", "ping")) }
+
     /** After [handshake]: hand modules the link, then dispatch until the stream ends (always via exception). */
     fun pump(onReady: (Ready) -> Unit) {
         val ready = checkNotNull(ready) { "handshake first" }
@@ -46,7 +73,8 @@ class Session(private val conn: Connection, private val modules: Map<String, Mod
             onReady(ready)
             outbox?.attach(this, ready.ack)
             for ((n, m) in modules) if (n in ready.modules) m.onReady(ready) { p -> outbox?.send(n, p) ?: send(n, p) }
-            while (true) dispatch(Framing.read(conn.input, open))
+            early.forEach(::dispatch); early.clear()
+            while (true) { val m = Framing.read(conn.input, open); lastRx = System.currentTimeMillis(); dispatch(m) }
         } finally {
             conn.close()
             outbox?.detach(this)
@@ -68,6 +96,7 @@ class Session(private val conn: Connection, private val modules: Map<String, Mod
         if (name == "core") {
             when (msg.optString("type")) {
                 "ack" -> outbox?.acked(msg.optString("mid"))
+                "pong" -> {}
                 // {"type":"status","sounddeck":{"status":"disabled"}}: a module's status changed (Studio closed, External control off)
                 "status" -> for (k in msg.keys()) msg.optJSONObject(k)?.optString("status")?.takeIf { it.isNotEmpty() }?.let { st ->
                     modules[k]?.onMessage(JSONObject().put("module", k).put("type", "status").put("status", st)) }
@@ -76,4 +105,12 @@ class Session(private val conn: Connection, private val modules: Map<String, Mod
         }
         modules[name]?.onMessage(msg)
     }
+}
+
+/** The transport authenticated but a ping got no pong: treat it as unusable, not as a dropped link. */
+class ProbeFailed(msg: String) : java.io.IOException(msg)
+
+internal object Watchdog {
+    private val timer = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "kon-watchdog").apply { isDaemon = true } }
+    fun after(ms: Long, f: () -> Unit): java.util.concurrent.ScheduledFuture<*> = timer.schedule({ runCatching(f) }, ms, java.util.concurrent.TimeUnit.MILLISECONDS)
 }

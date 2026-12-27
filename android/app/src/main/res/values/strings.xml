@@ -98,6 +98,7 @@
     <!-- checklist -->
     <string name="stage_bluetooth">Bluetooth</string>
     <string name="stage_permission">Permission</string>
+    <string name="stage_wifi">Wi-Fi</string>
     <string name="stage_computer">Computer</string>
     <string name="stage_secure_link">Secure link</string>
     <string name="fix_turn_on">Turn on</string>
@@ -116,12 +117,15 @@
     <string name="now_permission">Checking permission…</string>
     <string name="now_computer">Looking for %1$s…</string>
     <string name="now_secure_link">Verifying the secure link…</string>
+    <string name="ok_wifi">Found %1$s on Wi-Fi.</string>
+    <string name="now_wifi">Looking for %1$s on Wi-Fi…</string>
+    <string name="bad_not_on_wifi">Your phone isn\'t on Wi-Fi. Join the same network as %1$s, or stay in Bluetooth range.</string>
+    <string name="bad_wifi_not_found">%1$s isn\'t visible on this Wi-Fi. Is Kön open on it, and are both on the same network?</string>
+    <string name="bad_firewall">%1$s\'s firewall blocks Kön on this network. Open Kön on the PC and allow it there.</string>
     <string name="waiting_above">Waiting for the steps above.</string>
     <string name="bad_bluetooth">Bluetooth is off, so your phone can\'t reach the PC.</string>
     <string name="bad_permission">Kön isn\'t allowed to use nearby devices. Allow it to connect.</string>
     <string name="bad_computer">%1$s isn\'t answering. Is Kön open on it and in range?</string>
-    <string name="bad_out_of_range">%1$s isn\'t in Bluetooth range, or its Bluetooth is off. Bluetooth reaches about 10 m in the open, less through walls.</string>
-    <string name="bad_app_not_running">%1$s is in range, but Kön isn\'t running on it. Open Kön on the PC.</string>
     <string name="bad_pair_again">The saved pairing no longer matches this PC. Pair again.</string>
     <string name="bad_handshake">The secure handshake with %1$s failed. Try again.</string>
 
@@ -196,12 +200,17 @@
     <string name="lg_err_fail">Couldn\'t reach the League client</string>
     <string name="battery_desc">Phone battery %1$d%%</string>
     <!-- which link carries the home (LinkChip) -->
+    <string name="link_wifi">Connected via Wi-Fi</string>
     <string name="link_bluetooth">Connected via Bluetooth</string>
     <string name="link_other">Connected via %1$s</string>
     <string name="link_reconnecting">Link lost, reconnecting…</string>
     <!-- a command from the phone had no effect (CmdNotice) -->
     <string name="cmd_no_link">Not connected to the PC</string>
-    <string name="cmd_no_answer">The PC did not answer</string>
+    <string name="cmd_no_answer">The PC got it but did not answer</string>
+    <string name="diag_link">Link</string>
+    <string name="cmd_not_sent">Not sent: the link to the PC is stuck</string>
+    <string name="cmd_not_acked">Sent, but the PC never confirmed it</string>
+    <string name="cmd_link_lost">The link dropped before the PC answered</string>
     <string name="cmd_sd_down">Sound Deck Studio is not running on the PC</string>
     <string name="cmd_sd_off">External control is off in Sound Deck Studio</string>
     <string name="cmd_not_found">That sound is no longer in Sound Deck Studio</string>

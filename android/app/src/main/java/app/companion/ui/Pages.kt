@@ -53,7 +53,7 @@ class MediaActions(val toggle: () -> Unit = {}, val next: () -> Unit = {}, val p
 
 class GarageState(val pc: String?, val via: String?, val version: String, val upToDate: Boolean = false, val checking: Boolean = false, val disabled: Set<String> = emptySet())
 class GarageActions(val forget: () -> Unit = {}, val pair: () -> Unit = {}, val guide: () -> Unit = {}, val check: () -> Unit = {}, val setPage: (id: String, on: Boolean) -> Unit = { _, _ -> },
-                    val credits: () -> Unit = {})
+                    val credits: () -> Unit = {}, val link: () -> Unit = {})
 
 // ---------- living room ----------
 
@@ -143,7 +143,10 @@ private fun SoundbarVolume(value: Float, onChange: (Float) -> Unit, modifier: Mo
 @Composable
 fun GaragePage(g: GarageState, a: GarageActions, active: Boolean, pages: List<HomePage> = HomePages) = Box(Modifier.fillMaxSize()) {
     GarageScene(g, a, active, pages)
-    Btn(stringResource(R.string.credits), a.credits, Modifier.align(Alignment.BottomStart).displayCutoutPadding().padding(10.dp), size = 11.sp)
+    Row(Modifier.align(Alignment.BottomStart).displayCutoutPadding().padding(10.dp), Arrangement.spacedBy(8.dp)) {
+        Btn(stringResource(R.string.credits), a.credits, size = 11.sp)
+        Btn(stringResource(R.string.diag_link), a.link, size = 11.sp) // diagnostics: which link, how far each command got
+    }
 }
 
 @Composable
@@ -182,7 +185,7 @@ private fun GarageScene(g: GarageState, a: GarageActions, active: Boolean, pages
                 if (g.pc != null) {
                     Ic(R.drawable.ic_desktop, tint = Deck.text, size = 30.dp)
                     Label(g.pc, Modifier.padding(horizontal = 8.dp), weight = FontWeight.Medium)
-                    Ic(when { g.via?.contains("USB", true) == true -> R.drawable.ic_usb; else -> R.drawable.ic_bluetooth }, tint = Deck.hi, size = 18.dp)
+                    Ic(when { g.via?.contains("USB", true) == true -> R.drawable.ic_usb; g.via == "wifi" -> R.drawable.ic_wifi; else -> R.drawable.ic_bluetooth }, tint = Deck.hi, size = 18.dp)
                 } else { Ic(R.drawable.ic_desktop, tint = Deck.dim, size = 30.dp); Ic(R.drawable.ic_plus, tint = Deck.dim, size = 20.dp) }
             }
             Box(Modifier.anchor("pair", 56.dp).semantics { contentDescription = pairLabel; role = Role.Button }.pressable(onTap = a.pair), Alignment.Center) {

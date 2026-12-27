@@ -2,6 +2,7 @@ package app.companion
 
 import app.companion.proto.*
 import app.companion.transport.Connection
+import app.companion.transport.NetFail
 import app.companion.transport.StreamConnection
 import app.companion.transport.Transport
 import org.json.JSONArray
@@ -26,6 +27,8 @@ class FakeDesktop(private val secret: ByteArray) {
     /** Per received (transport, mid): cut the link before it runs (lost in flight) or after it ran but before the ack got out. */
     @Volatile var cut: (String, String) -> Cut = { _, _ -> Cut.None }
     private val socks = Collections.synchronizedList(ArrayList<Socket>())
+    /** Per transport: after `ready` and the first state, read but never answer (a link whose phone->PC direction is dead). */
+    @Volatile var deaf: (String) -> Boolean = { false }
 
     inner class Listener(val transport: String) {
         val server = ServerSocket(0, 8, java.net.InetAddress.getLoopbackAddress())
@@ -39,7 +42,7 @@ class FakeDesktop(private val secret: ByteArray) {
             override val name = this@Listener.transport
             override val requireSecure = name != "bluetooth"
             override fun open(): Connection {
-                if (!up) throw IOException("connect timed out")
+                if (!up) throw if (name == "wifi") NetFail(NetFail.Kind.PcNotFound, "gone") else IOException("connect timed out")
                 val s = Socket(); s.connect(InetSocketAddress(server.inetAddress, server.localPort), 2000)
                 return StreamConnection(s.getInputStream(), s.getOutputStream()) { s.close() }
             }
@@ -62,6 +65,8 @@ class FakeDesktop(private val secret: ByteArray) {
             send(JSONObject().put("module", "media").put("type", "state").put("available", true).put("title", "Neon Tides").put("coverId", JSONObject.NULL))
             while (true) {
                 val m = Framing.read(inp, open)
+                if (deaf(transport)) continue
+                if (m.optString("module") == "core" && m.optString("type") == "ping") { send(JSONObject().put("module", "core").put("type", "pong")); continue }
                 val mid = m.optString("mid").ifEmpty { null } ?: continue
                 val c = cut(transport, mid)
                 if (c == Cut.BeforeRun) { s.close(); return }

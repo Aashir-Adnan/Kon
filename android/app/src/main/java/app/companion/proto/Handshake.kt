@@ -38,7 +38,7 @@ object Handshake {
     /**
      * Phone side: challenge -> auth -> ready. Uses the v2 encrypted channel whenever the companion offers it.
      * Without the offer it falls back to the v1 HMAC-only handshake, but only if ![requireSecure]
-     * (Bluetooth to a v0.4.x desktop); USB/TCP always pass requireSecure = true. Throws AuthFailed.
+     * (Bluetooth to a v0.4.x desktop); Wi-Fi/TCP always pass requireSecure = true. Throws AuthFailed.
      */
     fun connect(inp: InputStream, out: OutputStream, secret: ByteArray, requireSecure: Boolean, rng: SecureRandom = SecureRandom()): Handshaken {
         val ch = Framing.read(inp)

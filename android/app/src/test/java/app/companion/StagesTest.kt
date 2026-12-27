@@ -26,7 +26,7 @@ class StagesTest {
     @Test fun computerNotFoundKeepsDetail() {
         val r = rows(LinkState.Failed("Can't reach the PC", "bluetooth: connect timed out"))
         assertEquals(listOf(OK, OK, BAD, DIM), r.statuses())
-        assertEquals("Studio-PC not in range", r[2].reason); assertEquals(Fix.Retry, r[2].fix); assertEquals("bluetooth: connect timed out", r[2].detail)
+        assertEquals("Studio-PC not found", r[2].reason); assertEquals(Fix.Retry, r[2].fix); assertEquals("bluetooth: connect timed out", r[2].detail)
     }
     @Test fun rejectedPairingOffersPairAgain() {
         val r = rows(LinkState.Failed("Pairing rejected. Pair again.", "bluetooth: auth failed", Stage.SecureLink, true))
@@ -40,12 +40,32 @@ class StagesTest {
     @Test fun usbSkipsBluetoothChecks() = assertEquals(listOf(OK, OK, NOW, DIM),
         rows(LinkState.Connecting("usb"), bt = false, perm = false, btRequired = false).statuses())
 
-    @Test fun computerFailureSaysWhy() {
-        fun r(d: String) = rows(LinkState.Failed("Can't reach the PC", d))[2]
-        assertEquals("Studio-PC not in range", r("bluetooth: connect timed out").reason)
-        assertEquals(PcWhy.OutOfRange, r("bluetooth: connect timed out").why)
-        assertEquals("Kön not running on Studio-PC", r("bluetooth: service not found (SDP)").reason)
-        assertEquals(PcWhy.AppNotRunning, r("bluetooth: connection closed (is the PC app listening?)").why)
-        assertEquals("Studio-PC not found", r("bluetooth: Broken pipe").reason)
+    // Wi-Fi path: Network row replaces Bluetooth + Permission, so the list still fits landscape
+    private fun stages(r: List<StageRow>) = r.map { it.stage }
+    @Test fun wifiPathRows() {
+        val r = rows(LinkState.Connecting("wifi", Stage.Network), bt = false, btRequired = false)
+        assertEquals(listOf(Stage.Network, Stage.Computer, Stage.SecureLink), stages(r))
+        assertEquals(listOf(NOW, DIM, DIM), r.statuses())
+        assertEquals(listOf(Stage.Bluetooth, Stage.Permission, Stage.Computer, Stage.SecureLink), stages(rows(LinkState.Connecting("bluetooth"))))
+    }
+    @Test fun wifiFailureReasons() {
+        fun f(k: app.companion.transport.NetFail.Kind, st: Stage) = rows(LinkState.Failed("Can't reach the PC", "wifi: x", st, wifi = k), btRequired = false)
+        val notOn = f(app.companion.transport.NetFail.Kind.NotOnNetwork, Stage.Network)
+        assertEquals("Not on Wi-Fi", notOn[0].reason); assertEquals(BAD, notOn[0].status)
+        assertEquals("Studio-PC not on this Wi-Fi", f(app.companion.transport.NetFail.Kind.PcNotFound, Stage.Network)[0].reason)
+        val fw = f(app.companion.transport.NetFail.Kind.Refused, Stage.Computer)
+        assertEquals(listOf(OK, BAD, DIM), fw.statuses()); assertEquals("Blocked by Studio-PC's firewall", fw[1].reason)
+        val auth = rows(LinkState.Failed("Pairing rejected. Pair again.", "wifi: auth failed", Stage.SecureLink, true, wifi = null), btRequired = false)
+        assertEquals(Fix.PairAgain, auth.first { it.stage == Stage.SecureLink }.fix)
+    }
+    @Test fun connectedOverWifiPassesWithBluetoothOff() {
+        val c = LinkState.Connected("wifi", Ready(emptyList(), null, null, null, org.json.JSONObject()))
+        assertTrue(rows(c, bt = false, perm = false, btRequired = false).all { it.status == OK })
+    }
+
+    @Test fun wifiFailureShowsEvenWithBluetoothOff() {
+        val r = buildChecklist("PC", true, false, true, LinkState.Failed("x", "wifi: refused", Stage.Computer, wifi = app.companion.transport.NetFail.Kind.Refused))
+        val bad = r.single { it.status == StageStatus.Bad }
+        assertEquals(Stage.Computer, bad.stage); assertTrue(bad.reason!!.contains("firewall"))
     }
 }

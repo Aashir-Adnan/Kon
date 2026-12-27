@@ -16,6 +16,9 @@ import java.util.concurrent.Executors
  * write is refused (java.net) or can block (a congested Bluetooth link).
  */
 class Outbox(private val ttlMs: Long = 10_000, private val exec: Executor = WRITER, private val now: () -> Long = System::currentTimeMillis) {
+    /** A command (module, its `id`) left the phone on a live link / the PC confirmed receipt: the steps the diagnostics show. */
+    @Volatile var onStep: (module: String, id: String, step: Step) -> Unit = { _, _, _ -> }
+    enum class Step { Sent, Acked }
     private class Item(val module: String, val payload: JSONObject, val at: Long, var mid: String? = null)
 
     private val epoch = B64.enc(ByteArray(6).also { SecureRandom().nextBytes(it) }) // mids stay unique across app restarts
@@ -46,7 +49,10 @@ class Outbox(private val ttlMs: Long = 10_000, private val exec: Executor = WRIT
 
     @Synchronized fun detach(s: Session) { if (session === s) session = null }
 
-    @Synchronized fun acked(mid: String) { waiting.removeAll { it.mid == mid } }
+    fun acked(mid: String) {
+        val done = synchronized(this) { waiting.filter { it.mid == mid }.also { waiting.removeAll(it.toSet()) } }
+        done.forEach { i -> i.payload.optString("id").ifEmpty { null }?.let { onStep(i.module, it, Step.Acked) } }
+    }
 
     /** The link is really down (not a switch): give up on everything waiting. Returns how many. */
     @Synchronized fun clear(): Int { val n = waiting.size; dropped += n; waiting.clear(); return n }
@@ -67,6 +73,7 @@ class Outbox(private val ttlMs: Long = 10_000, private val exec: Executor = WRIT
         try {
             s.send(item.module, item.payload)
             if (!acks) waiting.remove(item) // untracked: sent once
+            item.payload.optString("id").ifEmpty { null }?.let { onStep(item.module, it, Step.Sent) }
         } catch (_: Exception) {} // link dying (or refused on this thread): stays waiting for the next one
     }
 

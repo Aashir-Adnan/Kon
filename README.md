@@ -88,7 +88,6 @@ Not released yet. These live on unreleased branches, with no dates promised:
 
 **Limits, stated plainly**
 - Windows is the target. USB is **not working yet** (Bluetooth is the only link).
-- **Range:** Bluetooth reaches about 10 m in the open and 5–8 m through walls. There is no Wi-Fi or internet link: the phone has to be near the PC (being on another network, or away from home, is not supported). Earlier 0.5.x versions had a Wi-Fi link; it was removed after 0.5.5.
 - Spotify Jams can only be *joined* through an invite link: Spotify offers no way to create, name, start or stop a Jam from outside.
 - Valorant match alerts are not supported. League's Accept will only ever happen when you tap it, never automatically.
 
@@ -112,7 +111,7 @@ Both apps check this repository's GitHub Releases at start and every few hours. 
 - **What the PC needs:** Sound Deck Studio running with *Settings ▸ External control* on, for the soundboard page. Kön finds it through the `external-control.json` file Studio writes in `%APPDATA%\sounddeck-studio` and talks to it on `127.0.0.1` at the port given there. For the media page, a player that shows in Windows' media overlay (Spotify, a browser tab playing…); with nothing playing, play/next have nothing to control. The desktop app shows the status of both on its home screen.
 - **Pads don't appear / "Sound Deck Studio not running":** start it and make sure *External control* is on in its settings.
 - **A pad or media button does nothing:** the phone now says why in a short notice ("Sound Deck Studio is not running", "External control is off", "Nothing is playing on the PC", "The PC did not answer"). On the PC, the phone's row shows the last command and how it ended, and the log (*Open log folder*) has one line per command: `command sounddeck sound.press: ok` or `...: unavailable`. If the phone sent something but the PC log has no `command` line for it, the command never reached the PC: send that log file along with a bug report.
-- **Phone won't connect:** the phone's checklist says why: Bluetooth off, permission missing, PC not in range (move closer; walls cut the range), or Kön not running on the PC. Check Bluetooth is on for both devices and the phone is paired with this PC in Kön. Use *Forget* on the desktop and pair again if needed.
+- **Phone won't connect:** check Bluetooth is on for both devices and the phone is paired with this PC in Kön. Use *Forget* on the desktop and pair again if needed.
 - **Update fails to install on Android:** allow "install unknown apps" for the app that downloaded it, then retry.
 
 ## Development
