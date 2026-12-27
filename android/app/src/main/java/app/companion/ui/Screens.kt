@@ -66,7 +66,7 @@ fun StatusScreen(title: String, sub: String? = null, onSettings: (() -> Unit)? =
 @Composable fun DemoToggle() {
     val t = infinite(3000, easing = Tokens.Motion.easeInOut)
     val on = remember { derivedStateOf { t.value in 0.35f..0.9f } }
-    Toggle(on.value, {}, stringResource(R.string.external_control))
+    Toggle(on.value, null, stringResource(R.string.external_control)) // an illustration, not a control
 }
 
 @Composable fun CameraPermScreen(onAllow: () -> Unit, onAppSettings: () -> Unit) = StatusScreen(stringResource(R.string.camera_needed),

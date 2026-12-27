@@ -21,7 +21,6 @@
     <string name="volume">Volume</string>
     <string name="state_on">On</string>
     <string name="state_off">Off</string>
-    <string name="state_always_on">Always on</string>
 
     <!-- soundboard -->
     <string name="board_empty">This board has no sounds yet</string>
@@ -93,7 +92,6 @@
     <string name="allowed_suffix">%1$s, allowed</string>
     <string name="skip_guide">Skip guide</string>
     <string name="open_scanner">Open scanner</string>
-    <string name="next_waiting">Next (waiting for permissions)</string>
 
     <!-- checklist -->
     <string name="stage_bluetooth">Bluetooth</string>

@@ -46,7 +46,7 @@ fun Stepper(done: List<Boolean>, current: Int, modifier: Modifier = Modifier) = 
 
 @Composable private fun PermTile(icon: Int, desc: String, granted: Boolean, onTap: () -> Unit) {
     val d = if (granted) stringResource(R.string.allowed_suffix, desc) else desc
-    Box(Modifier.size(96.dp).semantics { contentDescription = d }.pressable(onTap = onTap).panel(), Alignment.Center) {
+    Box(Modifier.size(96.dp).semantics { contentDescription = d }.then(if (granted) Modifier else Modifier.pressable(onTap = onTap)).panel(), Alignment.Center) {
         Ic(icon, tint = Deck.text, size = 36.dp)
         Box(Modifier.align(Alignment.BottomEnd).padding(6.dp).size(28.dp).clip(CircleShape).background(if (granted) Deck.ok else Deck.bezel), Alignment.Center) {
             if (granted) DrawnCheck(color = Deck.bg, size = 18.dp) else Ic(R.drawable.ic_lock, tint = Deck.dim, size = 16.dp) }
@@ -95,7 +95,7 @@ fun GuideScreen(btGranted: Boolean, camGranted: Boolean, onBt: () -> Unit, onCam
             if (step > 0) IconBtn(R.drawable.ic_arrow_right, stringResource(R.string.back), { step-- }, ghost = true, size = 48.dp, modifier = Modifier.graphicsLayer { scaleX = -1f }) else Spacer(Modifier.size(48.dp))
             when (step) {
                 4 -> Btn(stringResource(R.string.open_scanner), onScan, primary = true, icon = R.drawable.ic_camera)
-                3 -> Box(Modifier.graphicsLayer { alpha = .45f }) { Btn(stringResource(R.string.next_waiting), {}, primary = true) }
+                3 -> Spacer(Modifier.size(48.dp)) // no Next: this step moves on by itself once both permissions are granted
                 else -> Btn(stringResource(R.string.next), { step++ }, primary = true, icon = R.drawable.ic_arrow_right)
             }
         }
