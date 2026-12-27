@@ -49,7 +49,9 @@ class MatchModuleTest {
         assertEquals(1, sent.size)
         m.onMessage(st(false, "Lobby")); assertFalse(m.state.value.canFind)  // League closed
         m.onMessage(JSONObject("""{"type":"result","command":"match.find","ok":false,"code":"refused"}"""))
-        assertEquals("refused", m.state.value.answerError)
+        assertEquals("refused", m.state.value.answerError); assertNull(m.state.value.answerReason)
+        m.onMessage(JSONObject("""{"type":"result","command":"match.find","ok":false,"code":"refused","reason":"Pick a queue first"}"""))
+        assertEquals("Pick a queue first", m.state.value.answerReason) // the client's own words
     }
 
     @Test fun queueClockStartsWhenTheQueueStartsAndStopsWhenItEnds() {

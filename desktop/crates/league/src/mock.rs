@@ -124,7 +124,7 @@ impl Lcu {
         };
         if text.starts_with("POST ") && path == "/lol-lobby/v2/lobby/matchmaking/search" {
             // like the real client: only from a lobby, and (mock rule) only the party leader: `refuse_search`
-            let ok = { let mut st = self.state.lock().unwrap(); let ok = st.phase == "Lobby" && !st.refuse_search; if ok { st.searches += 1; st.phase = "Matchmaking".into(); let _ = self.ev.send(r#"[8,"OnJsonApiEvent_lol-gameflow_v1_gameflow-phase",{"data":"Matchmaking","eventType":"Update","uri":"/lol-gameflow/v1/gameflow-phase"}]"#.to_string()); } ok };
+            let ok = { let mut st = self.state.lock().unwrap(); let ok = st.phase == "Lobby" && !st.refuse_search && text.to_lowercase().contains("content-type: application/json"); if ok { st.searches += 1; st.phase = "Matchmaking".into(); let _ = self.ev.send(r#"[8,"OnJsonApiEvent_lol-gameflow_v1_gameflow-phase",{"data":"Matchmaking","eventType":"Update","uri":"/lol-gameflow/v1/gameflow-phase"}]"#.to_string()); } ok };
             let _ = s.write_all(if ok { "HTTP/1.0 204 No Content\r\n\r\n" } else { "HTTP/1.0 400 Bad Request\r\nContent-Type: application/json\r\n\r\n{\"message\":\"Only the party leader can start\"}" }.as_bytes()).await;
             return;
         }

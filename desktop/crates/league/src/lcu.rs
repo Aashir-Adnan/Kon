@@ -153,12 +153,15 @@ pub async fn answer_ready_check(lf: &Lockfile, accept: bool) -> Result<bool, Box
 /// accepted; Err(text) with the client's own reason when it refused (not the party leader, lobby not ready, ...).
 pub async fn start_queue(lf: &Lockfile) -> Result<Result<(), String>, Box<dyn std::error::Error + Send + Sync>> {
     let (ok, body) = request(lf, "POST", SEARCH).await?;
-    Ok(if ok { Ok(()) } else { Err(body.and_then(|b| b["message"].as_str().map(String::from)).unwrap_or_else(|| "refused".into())) })
+    let why = |b: Value| b["message"].as_str().or(b["errorCode"].as_str()).map(String::from);
+    Ok(if ok { Ok(()) } else { Err(body.and_then(why).unwrap_or_else(|| "refused".into())) })
 }
 
 async fn request(lf: &Lockfile, method: &str, path: &str) -> Result<(bool, Option<Value>), Box<dyn std::error::Error + Send + Sync>> {
     let mut s = open(lf).await?;
-    s.write_all(format!("{method} {path} HTTP/1.0\r\nContent-Length: 0\r\nHost: 127.0.0.1:{}\r\nAuthorization: {}\r\nAccept: application/json\r\n\r\n", lf.port, lf.auth()).as_bytes()).await?;
+    // POSTs carry an empty body but say it is JSON, like the client's own libraries do (the real LCU is stricter than a bare request).
+    let ctype = if method == "POST" { "Content-Type: application/json\r\n" } else { "" };
+    s.write_all(format!("{method} {path} HTTP/1.0\r\nContent-Length: 0\r\n{ctype}Host: 127.0.0.1:{}\r\nAuthorization: {}\r\nAccept: application/json\r\n\r\n", lf.port, lf.auth()).as_bytes()).await?;
     let (mut buf, mut chunk) = (Vec::new(), [0u8; 4096]);
     let end = tokio::time::Instant::now() + Duration::from_secs(5);
     // Stop as soon as the response is complete: the client may keep the connection open even for HTTP/1.0.
@@ -169,6 +172,11 @@ async fn request(lf: &Lockfile, method: &str, path: &str) -> Result<(bool, Optio
         }
     }
     let (ok, body) = parse_http(&buf, true).ok_or("no HTTP response from the client")?;
+    if method != "GET" { // every write is logged: what we sent, what the client said
+        let text = String::from_utf8_lossy(&buf);
+        let b = String::from_utf8_lossy(&body);
+        tracing::info!("league: {method} {path} -> {} {}", text.lines().next().unwrap_or("(no status)"), b.chars().take(200).collect::<String>());
+    }
     Ok((ok, serde_json::from_slice(&body).ok())) // the body is kept on errors too: the client says why it refused
 }
 

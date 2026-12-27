@@ -52,17 +52,18 @@ impl League {
         }
     }
     /// Start the queue (the lobby's "Find match"). Only called for a phone tap, and only in the Lobby phase; one POST, no retry.
-    /// `Err("refused")` when the client says no (not the party leader, lobby not startable).
-    pub async fn find(&self) -> Result<(), &'static str> {
+    /// Err = (code, the client's reason in a few words): `refused` when the client says no (not the party leader, no queue picked, ...).
+    pub async fn find(&self) -> Result<(), (&'static str, Option<String>)> {
         let s = self.snapshot();
         if !s.running || s.phase != Phase::Lobby {
-            return Err("not-in-lobby");
+            tracing::info!("league: match.find not sent: running={} phase={}", s.running, s.phase.as_str());
+            return Err(("not-in-lobby", None));
         }
-        let lf = self.1.lock().unwrap().clone().ok_or("not-running")?;
+        let Some(lf) = self.1.lock().unwrap().clone() else { return Err(("not-running", None)) };
         match lcu::start_queue(&lf).await {
-            Ok(Ok(())) => Ok(()),
-            Ok(Err(why)) => { tracing::info!("league: the client refused to start the queue: {why}"); Err("refused") }
-            Err(_) => Err("failed"),
+            Ok(Ok(())) => { tracing::info!("league: match.find sent, the client accepted"); Ok(()) }
+            Ok(Err(why)) => { tracing::info!("league: match.find refused by the client: {why}"); Err(("refused", Some(why.chars().take(80).collect()))) }
+            Err(e) => { tracing::info!("league: match.find failed: {e}"); Err(("failed", None)) }
         }
     }
     fn set(&self, s: Snapshot) {
@@ -149,8 +150,9 @@ pub async fn run_session(l: std::sync::Arc<League>, mut from_phone: mpsc::Receiv
                     None => return, // phone gone
                     // The only way anything is ever sent to the client: an explicit tap on the phone.
                     Some(v) => if let Some(cmd) = parse_cmd(&v) {
-                        let done = match cmd { "match.accept" => l.answer(true).await, "match.decline" => l.answer(false).await, _ => l.find().await };
-                        let mut r = match done { Ok(()) => json!({"ok":true}), Err(code) => json!({"ok":false,"code":code}) };
+                        tracing::info!("league: phone command {cmd}");
+                        let done = match cmd { "match.accept" => l.answer(true).await.map_err(|c| (c, None)), "match.decline" => l.answer(false).await.map_err(|c| (c, None)), _ => l.find().await };
+                        let mut r = match done { Ok(()) => json!({"ok":true}), Err((code, why)) => json!({"ok":false,"code":code,"reason":why}) };
                         r["type"] = "result".into(); r["command"] = cmd.into();
                         if to_phone.send(r).await.is_err() { return }
                     },
@@ -299,7 +301,7 @@ mod tests {
         for ph in ["None", "Matchmaking", "ReadyCheck", "ChampSelect", "InProgress"] {
             lcu.set_phase(ph);
             until(&mut rx, |s| s.phase.as_str() == ph).await;
-            assert_eq!(l.find().await, Err("not-in-lobby"), "{ph}");
+            assert_eq!(l.find().await, Err(("not-in-lobby", None)), "{ph}");
         }
         assert_eq!(lcu.searches(), 0);
 
@@ -316,6 +318,7 @@ mod tests {
         tx.send(json!({"type":"command","command":"match.find"})).await.unwrap();
         let r = result(&mut orx).await;
         assert_eq!((r["command"].clone(), r["ok"].clone(), r["code"].clone()), (json!("match.find"), json!(false), json!("refused")));
+        assert_eq!(r["reason"], "Only the party leader can start"); // the client's own words reach the phone
         tokio::time::sleep(Duration::from_millis(400)).await;
         assert_eq!(lcu.searches(), 0);
 
@@ -326,7 +329,7 @@ mod tests {
         assert_eq!(r["ok"], true);
         assert_eq!(lcu.searches(), 1);
         until(&mut rx, |s| s.phase == Phase::Matchmaking).await;
-        assert_eq!(l.find().await, Err("not-in-lobby")); // a second tap does nothing
+        assert_eq!(l.find().await, Err(("not-in-lobby", None))); // a second tap does nothing
         assert_eq!(lcu.searches(), 1);
         std::fs::remove_dir_all(&dir).ok();
     }

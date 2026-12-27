@@ -22,6 +22,8 @@ data class MatchState(
     val response: String? = null,
     /** Last answer to Accept/Decline from the PC: null | "not-pending" | "not-running" | "failed" (ok = null). */
     val answerError: String? = null,
+    /** The League client's own reason in a few words, when it refused (e.g. "Only the party leader can start"). */
+    val answerReason: String? = null,
     /** The client's ready-check state: InProgress while it can still be answered (ReadyCheck only). */
     val readyState: String? = null,
     /** Wall-clock ms when the queue search began (phase went to Matchmaking on this phone); null outside the queue. */
@@ -50,7 +52,7 @@ class MatchModule(private val onFound: () -> Unit = {}, private val onFoundOver:
 
     override fun onMessage(msg: JSONObject) {
         if (msg.optString("type") == "result") {
-            if (msg.optString("command").startsWith("match.")) _state.update { it.copy(answerError = if (msg.optBoolean("ok")) null else msg.optString("code", "failed")) }
+            if (msg.optString("command").startsWith("match.")) _state.update { it.copy(answerError = if (msg.optBoolean("ok")) null else msg.optString("code", "failed"), answerReason = if (msg.optBoolean("ok")) null else msg.optString("reason").takeIf { r -> r.isNotBlank() && r != "null" }) }
             return
         }
         if (msg.optString("type") != "state") return
@@ -66,13 +68,13 @@ class MatchModule(private val onFound: () -> Unit = {}, private val onFoundOver:
     fun find() {
         val s = send ?: return
         if (!_state.value.canFind) return
-        _state.update { it.copy(answerError = null) }
+        _state.update { it.copy(answerError = null, answerReason = null) }
         runCatching { s(JSONObject().put("type", "command").put("command", "match.find")) }
     }
     private fun answer(cmd: String) {
         val s = send ?: return
         if (!_state.value.canAnswer) return
-        _state.update { it.copy(answerError = null) }
+        _state.update { it.copy(answerError = null, answerReason = null) }
         runCatching { s(JSONObject().put("type", "command").put("command", cmd)) }
     }
 
