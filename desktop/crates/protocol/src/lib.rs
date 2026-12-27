@@ -253,8 +253,9 @@ pub async fn server_auth<S: AsyncRead + AsyncWrite + Unpin>(io: &mut S, secrets:
 
 /// `core.ready`. `mac` only in the legacy (v1) handshake; in v2 a ready that decrypts proves the companion.
 /// `ack:true`: the companion acks phone commands that carry a `mid` and drops duplicates.
+/// `results:true`: every module answers a command that has an `id` with a `result` (media too, since v0.5.4).
 pub fn ready_msg(mac: Option<&str>, modules: &[&str], status: Value, companion_version: &str) -> Value {
-    let mut m = json!({"v":VERSION,"module":"core","type":"ready","modules":modules,"companionVersion":companion_version,"ack":true});
+    let mut m = json!({"v":VERSION,"module":"core","type":"ready","modules":modules,"companionVersion":companion_version,"ack":true,"results":true});
     if let Some(mac) = mac {
         m["mac"] = json!(mac);
     }

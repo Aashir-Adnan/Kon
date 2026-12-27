@@ -258,7 +258,7 @@ fn main() {
             let log_dir = init_logging(app);
             tracing::info!("Companion App {} starting", env!("CARGO_PKG_VERSION"));
             let data_dir = app.path().app_data_dir()?;
-            let core = tauri::async_runtime::block_on(Companion::start(Config { data_dir, version: env!("CARGO_PKG_VERSION").into(), mock, dev_tcp, lan: Some(protocol::LAN_PORT) }))?;
+            let core = tauri::async_runtime::block_on(Companion::start(Config { data_dir, version: env!("CARGO_PKG_VERSION").into(), mock, dev_tcp, lan: Some(protocol::LAN_PORT), media: None }))?;
             if dev_tcp.is_some() {
                 println!("DEV PAIRING: {}", core.dev_pairing_json()?);
             }

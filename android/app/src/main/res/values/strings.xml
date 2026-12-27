@@ -197,4 +197,15 @@
     <string name="lg_err_late">Too late: the ready check already ended</string>
     <string name="lg_err_fail">Couldn\'t reach the League client</string>
     <string name="battery_desc">Phone battery %1$d%%</string>
+    <!-- a command from the phone had no effect (CmdNotice) -->
+    <string name="cmd_no_link">Not connected to the PC</string>
+    <string name="cmd_no_answer">The PC did not answer</string>
+    <string name="cmd_sd_down">Sound Deck Studio is not running on the PC</string>
+    <string name="cmd_sd_off">External control is off in Sound Deck Studio</string>
+    <string name="cmd_not_found">That sound is no longer in Sound Deck Studio</string>
+    <string name="cmd_busy">The PC is busy, try again</string>
+    <string name="cmd_no_media">Nothing is playing on the PC</string>
+    <string name="cmd_player_refused">The player on the PC does not allow that</string>
+    <string name="cmd_media_unsupported">Media controls need a Windows PC</string>
+    <string name="cmd_failed">The PC could not do that (%1$s)</string>
 </resources>

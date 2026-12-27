@@ -10,6 +10,18 @@ const T = {
     name: "Sound Deck Studio · optional", connected: "Connected", disabled: "External control is off", notRunning: "Not running",
     path: "Settings ▸ External control", replay: "Replay", aria: (s) => `Sound Deck Studio (optional): ${s}`,
   },
+  // the newest command a phone sent (UiState.phones[].lastCommand) and the PC-side media prerequisite (UiState.media)
+  cmd: {
+    ok: "ok", aria: (c, r) => `Last command: ${c}, ${r}`,
+    code: {
+      unavailable: "Sound Deck Studio not connected", "no-media-session": "nothing is playing", "refused-by-player": "the player refused",
+      busy: "PC busy", "no-result": "no answer", "not-found": "sound not found", unsupported: "needs Windows", "unknown-command": "unknown command", failed: "failed",
+    },
+  },
+  media: {
+    connected: "Media controls: play something in any app that shows in Windows’ media overlay (Spotify, a browser…)",
+    unavailable: "Media controls need Windows",
+  },
   ago: { never: "never", now: "just now", min: (m) => `${m} min ago`, h: (h) => `${h} h ago`, d: (d) => `${d} d ago` },
   chain: {
     aria: "Connection steps",

@@ -3,6 +3,8 @@ package app.companion.media
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import app.companion.proto.B64
+import app.companion.proto.CmdFail
+import app.companion.proto.Tracker
 import app.companion.proto.Module
 import app.companion.proto.Ready
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,8 +28,11 @@ data class MediaState(
 
 class MediaModule(
     private val decode: (ByteArray) -> Pair<Bitmap, Int>? = ::decodeCover,
+    onFail: (CmdFail) -> Unit = {},
 ) : Module {
     override val name = "media"
+    val tracker = Tracker(name, onFail)
+    private var seq = 0
     private val _state = MutableStateFlow(MediaState())
     val state: StateFlow<MediaState> = _state
     @Volatile private var send: ((JSONObject) -> Unit)? = null
@@ -38,17 +43,20 @@ class MediaModule(
 
     override fun onReady(ready: Ready, send: (JSONObject) -> Unit) {
         this.send = send
+        tracker.timeouts = ready.raw.optBoolean("results") // older desktops never answer media commands
         val st = ready.raw.optJSONObject("media")?.optString("status")
         _state.update { it.copy(supported = st == null || st == "connected") }
     }
 
     override fun onDisconnected() {
-        send = null
+        send = null; tracker.clear()
         _state.update { it.copy(available = false, playing = false) }
     }
 
     override fun onMessage(msg: JSONObject) {
         when (msg.optString("type")) {
+            "result" -> tracker.result(msg)
+            "status" -> _state.update { it.copy(supported = msg.optString("status") == "connected") }
             "cover" -> {
                 val id = msg.optString("coverId").ifEmpty { return }
                 val c = runCatching { decode(B64.dec(msg.optString("data"))) }.getOrNull() ?: return
@@ -68,8 +76,10 @@ class MediaModule(
     }
 
     private fun command(cmd: String, value: Float? = null) {
-        val s = send ?: return
-        runCatching { s(JSONObject().put("type", "command").put("command", cmd).apply { value?.let { put("value", it.toDouble()) } }) }
+        val s = send ?: return tracker.noLink(cmd)
+        val id = "m${++seq}"
+        tracker.sent(id, cmd)
+        runCatching { s(JSONObject().put("type", "command").put("id", id).put("command", cmd).apply { value?.let { put("value", it.toDouble()) } }) }
     }
 
     fun toggle() { _state.update { it.copy(playing = !it.playing) }; command("media.toggle") } // optimistic; next state corrects it

@@ -91,29 +91,47 @@ impl Backend for Smtc {
         let cache = self.cache.clone();
         tokio::task::spawn_blocking(move || snapshot(&cache)).await.unwrap_or_default()
     }
-    async fn command(&self, c: Cmd) {
-        let _ = tokio::task::spawn_blocking(move || {
+    async fn command(&self, c: Cmd) -> std::result::Result<(), &'static str> {
+        tokio::task::spawn_blocking(move || {
             init();
-            if let Ok(Some(s)) = session() {
-                let _ = match c {
-                    Cmd::Toggle => s.TryTogglePlayPauseAsync(),
-                    Cmd::Play => s.TryPlayAsync(),
-                    Cmd::Pause => s.TryPauseAsync(),
-                    Cmd::Next => s.TrySkipNextAsync(),
-                    Cmd::Prev => s.TrySkipPreviousAsync(),
+            let s = match session() {
+                Ok(Some(s)) => s,
+                Ok(None) => return Err("no-media-session"),
+                Err(e) => {
+                    tracing::warn!("media: SMTC session manager failed: {e}");
+                    return Err("failed");
                 }
-                .and_then(|a| a.join());
+            };
+            let r = match c {
+                Cmd::Toggle => s.TryTogglePlayPauseAsync(),
+                Cmd::Play => s.TryPlayAsync(),
+                Cmd::Pause => s.TryPauseAsync(),
+                Cmd::Next => s.TrySkipNextAsync(),
+                Cmd::Prev => s.TrySkipPreviousAsync(),
+            }
+            .and_then(|a| a.join());
+            match r {
+                Ok(true) => Ok(()),
+                Ok(false) => Err("refused-by-player"), // the app's media session does not allow this control
+                Err(e) => {
+                    tracing::warn!("media: {c:?} failed: {e}");
+                    Err("failed")
+                }
             }
         })
-        .await;
+        .await
+        .unwrap_or(Err("failed"))
     }
-    async fn set_volume(&self, v: f32) {
-        let _ = tokio::task::spawn_blocking(move || {
+    async fn set_volume(&self, v: f32) -> std::result::Result<(), &'static str> {
+        tokio::task::spawn_blocking(move || {
             init();
-            if let Ok(ctl) = volume_ctl() {
-                let _ = unsafe { ctl.SetMasterVolumeLevelScalar(v, std::ptr::null()) };
-            }
+            let r = volume_ctl().and_then(|ctl| unsafe { ctl.SetMasterVolumeLevelScalar(v, std::ptr::null()) });
+            r.map_err(|e| {
+                tracing::warn!("media: setting the system volume failed: {e}");
+                "failed"
+            })
         })
-        .await;
+        .await
+        .unwrap_or(Err("failed"))
     }
 }

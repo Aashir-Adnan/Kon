@@ -68,7 +68,7 @@ function sdTile() {
     ? `<div class="guide" id="guide" title="${T.sd.replay}"><div class="node" style="--n:0">${ic("soundboard")}</div><div class="wire" style="--n:0"></div><div class="node" style="--n:1">${ic("settings")}</div><div class="wire" style="--n:1"></div><div class="node" style="--n:2"><div class="sw"></div></div></div><div class="dim hint">${ic("settings", "s20")} ${T.sd.path}</div>`
     : k === "connected" ? ""
     : `<div class="guide"><div class="node">${ic("desktop")}</div><div class="wire"></div><div class="node shim">${ic("soundboard")}</div></div>`;
-  return `<div class="card"><div class="hero"><button class="tile ${tint(s.c)}" data-pop="sd" aria-label="${T.sd.aria(s.t)}">${ic("soundboard", "s32")}<span class="badge ${col(s.c)}">${ic(s.b)}</span></button><div class="hero-t"><small class="dim">${T.sd.name}</small><b>${s.t}</b></div></div>${guide}</div>`;
+  return `<div class="card"><div class="hero"><button class="tile ${tint(s.c)}" data-pop="sd" aria-label="${T.sd.aria(s.t)}">${ic("soundboard", "s32")}<span class="badge ${col(s.c)}">${ic(s.b)}</span></button><div class="hero-t"><small class="dim">${T.sd.name}</small><b>${s.t}</b></div></div>${guide}<div class="dim hint">${ic("music", "s20")} ${T.media[S.media] || T.media.unavailable}</div></div>`;
 }
 function banner() {
   if (!upd) return "";
@@ -83,7 +83,9 @@ const ago = (ms) => {
   return m < 1 ? T.ago.now : m < 60 ? T.ago.min(m) : m < 1440 ? T.ago.h(Math.round(m / 60)) : T.ago.d(Math.round(m / 1440));
 };
 const VIA = { wifi: "wifi", bluetooth: "bluetooth" };
-const phoneRows = () => S.phones.map((p) => `<div class="phone" data-id="${esc(p.id)}"><div class="tile sm">${ic("phone")}${p.connected ? '<i class="dot"></i>' : ""}${p.connected && VIA[p.via] ? `<span class="badge" title="${T.links.via[p.via]}" aria-label="${T.links.via[p.via]}">${ic(VIA[p.via])}</span>` : ""}</div><div class="nm">${esc(p.label)}${p.connected ? "" : `<small>${ago(p.lastSeenMs)}</small>`}</div><button class="ibtn sm forget" data-forget="${esc(p.id)}" aria-label="${T.home.forget}" title="${T.home.forget}">${ic("trash", "s20")}</button></div>`).join("");
+// "sound.press · ok" / "media.next · nothing is playing": the newest command and how it ended (also in the log)
+const lastCmd = (c) => { if (!c) return ""; const r = c.ok ? T.cmd.ok : T.cmd.code[c.code] || c.code; return `<small class="${c.ok ? "" : "st-warn"}" title="${esc(T.cmd.aria(c.command, r))}">${esc(c.command)} · ${esc(r)}</small>`; };
+const phoneRows = () => S.phones.map((p) => `<div class="phone" data-id="${esc(p.id)}"><div class="tile sm">${ic("phone")}${p.connected ? '<i class="dot"></i>' : ""}${p.connected && VIA[p.via] ? `<span class="badge" title="${T.links.via[p.via]}" aria-label="${T.links.via[p.via]}">${ic(VIA[p.via])}</span>` : ""}</div><div class="nm">${esc(p.label)}${p.connected ? lastCmd(p.lastCommand) : `<small>${ago(p.lastSeenMs)}</small>`}</div><button class="ibtn sm forget" data-forget="${esc(p.id)}" aria-label="${T.home.forget}" title="${T.home.forget}">${ic("trash", "s20")}</button></div>`).join("");
 
 
 // ---- connection chain (derived from existing status; see knowledge/desktop.md) ----
