@@ -123,8 +123,8 @@ fun LeaguePage(m: MatchState, a: MatchActions, active: Boolean) {
                     HoldButton(null, stringResource(R.string.lg_decline_desc), a.decline, Modifier.size(width = 96.dp, height = 28.dp), bg = Color(0xFF14202E), showFill = true)
                     Text(stringResource(R.string.lg_decline), Modifier.clearAndSetSemantics {}, color = Cream, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 11.sp, letterSpacing = 1.sp)
                 } else m.answerError?.let {
-                    Text(stringResource(when (it) { "not-pending" -> R.string.lg_err_late; "not-in-lobby" -> R.string.lg_err_lobby; "refused" -> R.string.lg_err_refused; else -> R.string.lg_err_fail }),
-                        color = Color(0xFFE59A7A), fontSize = 12.sp, textAlign = TextAlign.Center)
+                    Text(if (it == "refused" && m.answerReason != null) m.answerReason else stringResource(when (it) { "not-pending" -> R.string.lg_err_late; "not-in-lobby" -> R.string.lg_err_lobby; "refused" -> R.string.lg_err_refused; else -> R.string.lg_err_fail }),
+                        color = Color(0xFFE59A7A), fontSize = 12.sp, textAlign = TextAlign.Center, maxLines = 2, modifier = Modifier.widthIn(max = 360.dp))
                 }
             }
         }
