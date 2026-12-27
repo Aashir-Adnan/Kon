@@ -5,6 +5,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.material3.Text
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.sp
+import java.util.Locale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -18,11 +26,12 @@ import java.time.LocalDateTime
 
 /**
  * Always-on clock page: only the analog face, on the study wall clock (anchor "focal", at the frame centre, so the face sits
- * at the screen centre on any landscape aspect). Standalone, needs no link to the desktop. Ticks once a second while [active];
+ * at the screen centre on any landscape aspect); the day sits on the plaque beside it, the date on the calendar. Standalone, needs no link to the desktop. Ticks once a second while [active];
  * nothing runs per frame. Night (22:00-06:00) dims the page.
  */
 @Composable
 fun ClockPage(active: Boolean) {
+    val locale = remember { Locale.getDefault() }
     var now by remember { mutableStateOf(LocalDateTime.now()) }
     LaunchedEffect(active) {
         while (active) {
@@ -33,10 +42,27 @@ fun ClockPage(active: Boolean) {
     Box(Modifier.fillMaxSize()) {
         val t = rememberSceneClock(active)
         SceneView(rememberScene("clock"), fx = { l, s -> livingFx(l, s, t.value, Deck.accent, .45f) }, overlay = { sc ->
-            with(sc) { AnalogFace(now, Modifier.anchor("focal").testTag("clockface")) }
+            with(sc) {
+                AnalogFace(now, Modifier.anchor("focal").testTag("clockface"))
+                // day on the plaque left of the clock, date on the calendar right of it; both follow `now`, so they turn at midnight
+                Box(Modifier.anchor("day").testTag("clockday"), Alignment.Center) { FitText(dayText(now, locale), Deck.hi, 12.sp) }
+                val (d, m) = dateParts(now, locale)
+                Column(Modifier.anchor("date").testTag("clockdate"), Arrangement.Center, Alignment.CenterHorizontally) {
+                    FitText(d, CalendarInk, 26.sp, FontWeight.Bold); FitText(m, CalendarInk, 9.sp)
+                }
+            }
         })
         if (isNight(now.hour)) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .35f))) // low-brightness night look
     }
+}
+
+private val CalendarInk = Color(0xFF2A2522) // printed ink on the calendar's paper (part of the art, not a theme colour)
+
+/** One line, shrunk to fit its box's width (long weekday or month names in some locales). */
+@Composable
+private fun FitText(text: String, color: Color, max: TextUnit, weight: FontWeight = FontWeight.SemiBold) = BoxWithConstraints(contentAlignment = Alignment.Center) {
+    val fit = with(LocalDensity.current) { (maxWidth.toPx() * .92f / (text.length.coerceAtLeast(1) * .62f)).toSp() }
+    Text(text, maxLines = 1, softWrap = false, style = TextStyle(color = color, fontSize = if (fit < max) fit else max, fontWeight = weight, letterSpacing = 0.5.sp))
 }
 
 /** Ticks and hands drawn on the wall clock's own face: the canvas is the face (the focal box), centred on it. */

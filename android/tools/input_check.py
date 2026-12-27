@@ -115,9 +115,18 @@ def check_layout(w, h):
             if size_: adb("shell", "wm", "size", size_)
             sw, sh = size()
             start(2, [])
-            n = next((n for n in dump().iter("node") if n.get("resource-id") == "clockface"), None)
+            root = dump()
+            n = next((n for n in root.iter("node") if n.get("resource-id") == "clockface"), None)
             if n is None: fails.append(f"clock ({name}): face not found"); continue
             x0, y0, x1, y1 = box(n); cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+            for tag in ("clockday", "clockdate"):  # separate pieces, on screen, clear of the face, with text
+                m = next((m for m in root.iter("node") if m.get("resource-id") == tag), None)
+                if m is None: fails.append(f"clock ({name}): {tag} not found"); continue
+                a0, b0, a1, b1 = box(m)
+                txt = [t.get("text") for t in m.iter("node") if t.get("text")]
+                ok_ = a0 >= 0 and a1 <= sw and txt and (a1 <= x0 or a0 >= x1)
+                print(("ok  " if ok_ else "FAIL") + f" {tag} ({name}): {' '.join(txt)} at {a0}-{a1}")
+                if not ok_: fails.append(f"clock ({name}): {tag} off screen, empty or over the face")
             ok = abs(cx - sw / 2) <= 3 and abs(cy - sh / 2) <= 3
             print(("ok  " if ok else "FAIL") + f" clock face centred ({name} {sw}x{sh}): centre {cx:.0f},{cy:.0f}")
             if not ok: fails.append(f"clock ({name}): face centre {cx:.0f},{cy:.0f}, screen centre {sw / 2:.0f},{sh / 2:.0f}")
