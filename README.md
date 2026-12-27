@@ -79,7 +79,7 @@ More pages:
 - **Claude Code monitor:** see what Claude Code is doing on the PC, with notifications. Prompts and file contents never go to the phone.
 - **Launcher:** Discord, your browser of choice and Spotify in one tap, with the real app icons from your PC, an Edit tile to change the list, and joining a Spotify Jam from an invite link. The phone sends only ids, never paths or commands.
 - **Clock:** an always-on analog clock face with the day and date.
-- **League of Legends:** shows the queue state (lobby, queue, champion select, in game). In the lobby it offers Find match; on a match found it offers Accept and Decline. Each happens only when you tap it. Every state uses the same ring popup, with a queue timer. **Not yet confirmed on a real client:** fixes for "Client is sleeping" while League is open and for a missing Accept button. If you still see either, send the desktop log (*Open log folder*, lines starting `league:`).
+- **League of Legends:** shows the queue state (lobby, queue, champion select, in game). In the lobby it offers Find match; on a match found it offers Accept and Decline. Each happens only when you tap it. Every state uses the same ring popup, with a queue timer. Accept is confirmed working on a real client. **Not yet confirmed:** Find match from the lobby, and "Client is sleeping" while League is open. If you still see either, send the desktop log (*Open log folder*, lines starting `league:`).
 
 ## In development
 
