@@ -1,5 +1,5 @@
 //! Per-source handshake throttle: `MAX_FAILS` failed handshakes within `WINDOW` lock that source
-//! (IP for Wi-Fi/TCP, MAC for Bluetooth) out for `LOCK`. Beginning a new pairing clears it, so a
+//! (IP for dev TCP, MAC for Bluetooth) out for `LOCK`. Beginning a new pairing clears it, so a
 //! phone that failed with a stale pairing can pair again at once.
 use std::{collections::HashMap, sync::Mutex, time::{Duration, Instant}};
 
@@ -38,7 +38,7 @@ impl Lockout {
     }
 }
 
-/// Lockout key for a connection label: "wifi 192.168.1.5:50123" -> "wifi 192.168.1.5" (the port changes per connect).
+/// Lockout key for a connection label: "tcp 127.0.0.1:50123" -> "tcp 127.0.0.1" (the port changes per connect).
 pub fn source_key(label: &str) -> String {
     match label.rsplit_once(' ').and_then(|(t, a)| Some((t, a.parse::<std::net::SocketAddr>().ok()?))) {
         Some((t, a)) => format!("{t} {}", a.ip()),
@@ -78,7 +78,7 @@ mod tests {
 
     #[test]
     fn source_key_drops_the_port() {
-        assert_eq!(source_key("wifi 192.168.1.5:50123"), "wifi 192.168.1.5");
+        assert_eq!(source_key("tcp 127.0.0.1:50123"), "tcp 127.0.0.1");
         assert_eq!(source_key("tcp [fe80::1]:9"), "tcp fe80::1");
         assert_eq!(source_key("bluetooth AA:BB:CC:DD:EE:FF"), "bluetooth AA:BB:CC:DD:EE:FF");
     }

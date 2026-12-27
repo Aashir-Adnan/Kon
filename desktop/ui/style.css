@@ -45,7 +45,6 @@ button:focus-visible,.link:focus-visible{outline:2px solid var(--c-accent-bright
 .draw path{stroke-dasharray:1;stroke-dashoffset:1;animation:draw var(--dur-med) var(--ease-out) calc(var(--dur-med)*.8) forwards}
 .arrive{animation:rise var(--dur-med) var(--ease-out) both}
 /* link tiles */
-.links{display:grid;grid-template-columns:1fr 1fr;gap:var(--space-md)}
 .link{background:var(--c-surface);border-radius:var(--radius-md);padding:var(--space-md);display:flex;align-items:center;gap:var(--space-md);text-align:left;min-height:64px;transition:transform var(--dur-fast) var(--ease-out)}
 button.link:active{transform:scale(.98)}
 .link.ic{justify-content:center}

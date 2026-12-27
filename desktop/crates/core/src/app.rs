@@ -2,8 +2,7 @@ use crate::{
     claude_module::{ClaudeCtl, ClaudeModule, ClaudeView},
     module::{LaunchModule, MatchModule, MediaModule, Registry, SoundDeckModule},
     session,
-    firewall::Firewall,
-    transport::{bluetooth::BluetoothTransport, tcp::TcpTransport, usb::UsbAoaTransport, wifi::WifiTransport, Accept, Io, Log, Report, State, Transport, Unavailable},
+    transport::{bluetooth::BluetoothTransport, tcp::TcpTransport, usb::UsbAoaTransport, Accept, Io, Log, Report, State, Transport, Unavailable},
 };
 use pairing::{Pairing, Store};
 use protocol::PairingPayload;
@@ -16,10 +15,8 @@ pub struct Config {
     pub version: String,
     /// Use the built-in fake SoundDeck instead of the real one.
     pub mock: bool,
-    /// Dev-only TCP listener on loopback (v2 encrypted handshake required, like Wi-Fi).
+    /// Dev-only TCP listener on loopback (v2 encrypted handshake required).
     pub dev_tcp: Option<u16>,
-    /// Wi-Fi (LAN) listener + DNS-SD advert on this preferred port (protocol::LAN_PORT); None = off.
-    pub lan: Option<u16>,
     /// Replaces the media backend (tests: a slow or failing one). None = mock or the OS backend.
     pub media: Option<Arc<dyn media::Backend>>,
 }
@@ -36,7 +33,7 @@ pub struct PhoneView {
     pub label: String,
     pub last_seen_ms: Option<u64>,
     pub connected: bool,
-    /// transport of the newest live session ("wifi" | "bluetooth" | ...), None when not connected
+    /// transport of the newest live session ("bluetooth" | "usb" | "tcp-dev"), None when not connected
     pub via: Option<&'static str>,
     /// the newest command this phone sent and how it ended (shown on the phone row)
     pub last_command: Option<LastCommand>,
@@ -95,8 +92,6 @@ pub struct UiState {
     /// count of pad presses seen from phones (the first-run guide waits for it to grow)
     pub presses: u64,
     pub claude: ClaudeView,
-    /// Windows firewall for the Wi-Fi listener ("not-applicable" elsewhere)
-    pub firewall: Firewall,
 }
 #[derive(Serialize)]
 pub struct PairingView {
@@ -122,7 +117,7 @@ pub struct Companion {
     pub version: String,
     pc_name: String,
     mock: bool,
-    /// live sessions per phone id: their transports, newest last (two during a Wi-Fi <-> Bluetooth hand-over)
+    /// live sessions per phone id: their transports, newest last (two while a dropped Bluetooth link reconnects)
     connected: Mutex<HashMap<String, Vec<&'static str>>>,
     transports: Mutex<BTreeMap<&'static str, (State, String)>>,
     events: Mutex<BTreeMap<&'static str, (VecDeque<String>, Option<String>)>>,
@@ -136,7 +131,6 @@ pub struct Companion {
     /// recent command `mid`s per phone (shared by all its sessions, so a replay after a switch runs once)
     seen: Mutex<HashMap<String, VecDeque<String>>>,
     last_command: Mutex<HashMap<String, LastCommand>>,
-    firewall: Mutex<Firewall>,
 }
 
 impl Companion {
@@ -181,7 +175,6 @@ impl Companion {
             pending: Default::default(),
             seen: Default::default(),
             last_command: Default::default(),
-            firewall: Mutex::new(if cfg!(windows) { Firewall::Unknown } else { Firewall::NotApplicable }),
         });
         for m in me.registry.all() {
             let (me, mut rx) = (me.clone(), m.watch());
@@ -206,21 +199,6 @@ impl Companion {
         let mut ts: Vec<Arc<dyn Transport>> = vec![Arc::new(BluetoothTransport), Arc::new(UsbAoaTransport)];
         if let Some(p) = cfg.dev_tcp {
             ts.push(Arc::new(TcpTransport(p)));
-        }
-        if let Some(port) = cfg.lan {
-            let w = Arc::downgrade(&me);
-            ts.push(Arc::new(WifiTransport { instance: me.pc_name.clone(), port, enabled: Arc::new(move || w.upgrade().is_some_and(|a| !a.store.secrets().is_empty())) }));
-            if cfg!(windows) {
-                let me = me.clone();
-                tokio::spawn(async move {
-                    loop {
-                        if let Ok(f) = tokio::task::spawn_blocking(crate::firewall::status).await {
-                            me.set_firewall(f);
-                        }
-                        tokio::time::sleep(Duration::from_secs(30)).await;
-                    }
-                });
-            }
         }
         for t in ts {
             me.clone().run_transport(t);
@@ -291,11 +269,6 @@ impl Companion {
         q.push_back(mid.to_string());
         false
     }
-    pub fn set_firewall(&self, f: Firewall) {
-        if std::mem::replace(&mut *self.firewall.lock().unwrap(), f) != f {
-            self.notify();
-        }
-    }
     /// One log line per phone command and its outcome (never the payload), and the phone row's last command.
     pub(crate) fn command_done(&self, phone: &str, transport: &'static str, module: &str, command: &str, code: Option<&str>) {
         // a slider drag / image fetch sends dozens: their successes would push everything else out of the 30-line log
@@ -339,7 +312,6 @@ impl Companion {
         UiState {
             presses: self.presses.load(std::sync::atomic::Ordering::Relaxed),
             claude: self.claude.view(),
-            firewall: *self.firewall.lock().unwrap(),
             version: self.version.clone(),
             pc_name: self.pc_name.clone(),
             mock: self.mock,
@@ -374,9 +346,7 @@ impl Companion {
     }
     fn payload(&self, p: &Pairing) -> PairingPayload {
         let bt = self.bt().filter(|t| matches!(t.0, State::Ready | State::Off)).map(|t| t.1).unwrap_or_default();
-        // the port as it is now; the phone re-resolves the address (and port) by DNS-SD name each time
-        let lan = self.transports.lock().unwrap().get("wifi").filter(|t| t.0 == State::Ready).and_then(|t| t.1.split([',', ' ']).next()?.rsplit(':').next()?.parse().ok());
-        PairingPayload { v: protocol::QR_VERSION, name: self.pc_name.clone(), bt, secret: p.secret.clone(), lan }
+        PairingPayload { v: protocol::QR_VERSION, name: self.pc_name.clone(), bt, secret: p.secret.clone() }
     }
     /// New pairing + QR. The QR is the only place the secret leaves this process.
     pub fn begin_pairing(&self) -> anyhow::Result<PairingView> {
